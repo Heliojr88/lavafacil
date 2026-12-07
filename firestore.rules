@@ -1,0 +1,311 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Rede de segurança padrão (nega tudo que não for explicitamente liberado)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDocExists() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid));
+    }
+
+    function currentUsuario() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data;
+    }
+
+    function isActiveUsuario() {
+      return userDocExists() && currentUsuario().ativo == true;
+    }
+
+    function isAdmin() {
+      return isActiveUsuario() && currentUsuario().perfil == 'admin';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNum(data, key) {
+      return !(key in data) || (data[key] is number && data[key] >= 0);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isValidEmpresaConfig(data) {
+      return data.keys().hasAll(['id', 'shopSettings', 'serviceCatalog', 'paymentFees', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'shopSettings', 'serviceCatalog', 'paymentFees', 'updatedAt'])
+        && isValidId(data.id)
+        && data.shopSettings is map
+        && data.serviceCatalog is list
+        && data.serviceCatalog.size() <= 100
+        && data.paymentFees is map
+        && isNonEmptyStr(data.updatedAt, 64);
+    }
+
+    function isValidUsuario(data) {
+      return data.keys().hasAll(['id', 'nome', 'usuario', 'perfil', 'comissao', 'telefone', 'ativo'])
+        && data.keys().hasOnly([
+          'id', 'nome', 'usuario', 'perfil', 'comissao', 'telefone', 'ativo',
+          'email', 'cargo', 'escala', 'paymentNote'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyStr(data.nome, 120)
+        && isNonEmptyStr(data.usuario, 80)
+        && data.perfil in ['admin', 'funcionario']
+        && data.comissao is number && data.comissao >= 0 && data.comissao <= 100
+        && data.telefone is string && data.telefone.size() <= 40
+        && data.ativo is bool
+        && isOptStr(data, 'email', 140)
+        && isOptStr(data, 'cargo', 60)
+        && (!('escala' in data) || data.escala in ['Ativo', 'Folga'])
+        && isOptStr(data, 'paymentNote', 240);
+    }
+
+    function isValidClienteVeiculo(data) {
+      return data.keys().hasAll(['id', 'plate', 'model', 'color', 'customerId', 'customerName'])
+        && data.keys().hasOnly([
+          'id', 'plate', 'model', 'color', 'fipeValue', 'fipeCode', 'fipeReference',
+          'customerId', 'customerName', 'customerPhone', 'customerCpf', 'customerEmail', 'customerCreatedAt'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyStr(data.plate, 16)
+        && isNonEmptyStr(data.model, 120)
+        && data.color is string && data.color.size() <= 60
+        && isOptNum(data, 'fipeValue')
+        && isOptStr(data, 'fipeCode', 32)
+        && isOptStr(data, 'fipeReference', 64)
+        && isValidId(data.customerId)
+        && isNonEmptyStr(data.customerName, 120)
+        && isOptStr(data, 'customerPhone', 40)
+        && isOptStr(data, 'customerCpf', 32)
+        && isOptStr(data, 'customerEmail', 140)
+        && isOptStr(data, 'customerCreatedAt', 64);
+    }
+
+    function isValidAtendimento(data) {
+      return data.keys().hasAll([
+        'id', 'plate', 'vehicleId', 'customerId', 'serviceType',
+        'price', 'status', 'commissionPercent', 'commissionPaid', 'createdAt'
+      ])
+        && data.keys().hasOnly([
+          'id', 'plate', 'vehicleId', 'customerId', 'serviceType', 'price', 'status',
+          'staffId', 'commissionPercent', 'commissionPaid', 'commissionSettled',
+          'paymentMethod', 'grossAmount', 'cardFeePercent', 'cardFeeAmount',
+          'netAmount', 'installments', 'notes', 'createdAt', 'statusChangedAt',
+          'completedAt', 'createdByName', 'completedByName'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyStr(data.plate, 16)
+        && isValidId(data.vehicleId)
+        && isValidId(data.customerId)
+        && isNonEmptyStr(data.serviceType, 200)
+        && data.price is number && data.price >= 0
+        && data.status in ['Aguardando', 'Lavando', 'Pronto', 'Concluído']
+        && (!('staffId' in data) || isValidId(data.staffId))
+        && data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 100
+        && data.commissionPaid is bool
+        && isOptBool(data, 'commissionSettled')
+        && isOptStr(data, 'paymentMethod', 80)
+        && isOptNum(data, 'grossAmount')
+        && isOptNum(data, 'cardFeePercent')
+        && isOptNum(data, 'cardFeeAmount')
+        && isOptNum(data, 'netAmount')
+        && (!('installments' in data) || (data.installments is number && data.installments >= 1 && data.installments <= 12))
+        && isOptStr(data, 'notes', 400)
+        && isNonEmptyStr(data.createdAt, 64)
+        && isOptStr(data, 'statusChangedAt', 64)
+        && isOptStr(data, 'completedAt', 64)
+        && isOptStr(data, 'createdByName', 120)
+        && isOptStr(data, 'completedByName', 120);
+    }
+
+    function isValidFinanceiroMovimentacao(data) {
+      return data.keys().hasAll(['id', 'type', 'category', 'description', 'amount', 'paymentMethod', 'date'])
+        && data.keys().hasOnly([
+          'id', 'type', 'category', 'description', 'amount', 'grossAmount',
+          'feePercent', 'feeAmount', 'netAmount', 'installments', 'paymentMethod',
+          'date', 'orderId', 'createdByName', 'createdAtRef', 'completedByName'
+        ])
+        && isValidId(data.id)
+        && data.type in ['entrada', 'saida']
+        && data.category in ['Lavagem', 'Produtos', 'Água e Luz', 'Comissão / Equipe', 'Outros']
+        && isNonEmptyStr(data.description, 240)
+        && data.amount is number && data.amount >= 0
+        && isOptNum(data, 'grossAmount')
+        && isOptNum(data, 'feePercent')
+        && isOptNum(data, 'feeAmount')
+        && isOptNum(data, 'netAmount')
+        && (!('installments' in data) || (data.installments is number && data.installments >= 1 && data.installments <= 12))
+        && isNonEmptyStr(data.paymentMethod, 80)
+        && isNonEmptyStr(data.date, 64)
+        && (!('orderId' in data) || isValidId(data.orderId))
+        && isOptStr(data, 'createdByName', 120)
+        && isOptStr(data, 'createdAtRef', 64)
+        && isOptStr(data, 'completedByName', 120);
+    }
+
+    function isValidEstoqueItem(data) {
+      return data.keys().hasAll(['id', 'name', 'unit', 'quantity', 'minQuantity', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'unit', 'quantity', 'minQuantity', 'lastCost', 'updatedAt'])
+        && isValidId(data.id)
+        && isNonEmptyStr(data.name, 140)
+        && data.unit in ['litros', 'frascos', 'unidades', 'kg']
+        && data.quantity is number && data.quantity >= 0
+        && data.minQuantity is number && data.minQuantity >= 0
+        && isOptNum(data, 'lastCost')
+        && isNonEmptyStr(data.updatedAt, 64);
+    }
+
+    function isValidMensagemAlerta(data) {
+      return data.keys().hasAll(['id', 'recipientId', 'senderName', 'text', 'createdAt', 'lida'])
+        && data.keys().hasOnly(['id', 'recipientId', 'senderName', 'text', 'createdAt', 'readAt', 'lida'])
+        && isValidId(data.id)
+        && isValidId(data.recipientId)
+        && isNonEmptyStr(data.senderName, 120)
+        && isNonEmptyStr(data.text, 500)
+        && isNonEmptyStr(data.createdAt, 64)
+        && isOptStr(data, 'readAt', 64)
+        && data.lida is bool;
+    }
+
+    // Documento de teste de conectividade inicial (somente leitura)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /empresa_config/{configId} {
+      allow get, list: if isActiveUsuario();
+      allow create, update: if isAdmin()
+        && isValidId(configId)
+        && isValidEmpresaConfig(incoming());
+    }
+
+    match /usuarios/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isActiveUsuario());
+      allow list: if isActiveUsuario();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidUsuario(incoming())
+        && incoming().id == userId
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && (
+              incoming().perfil == 'funcionario'
+              || request.auth.token.email == 'admin@lavafacil.app'
+            )
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUsuario(incoming())
+        && incoming().id == existing().id
+        && (
+          isAdmin()
+          || (
+            isActiveUsuario()
+            && request.auth.uid == userId
+            && incoming().perfil == existing().perfil
+            && incoming().ativo == existing().ativo
+            && incoming().comissao == existing().comissao
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    match /clientes_veiculos/{vehicleId} {
+      allow get, list: if isActiveUsuario();
+      allow create: if isActiveUsuario()
+        && isValidId(vehicleId)
+        && isValidClienteVeiculo(incoming());
+      allow update: if isActiveUsuario()
+        && isValidId(vehicleId)
+        && isValidClienteVeiculo(incoming())
+        && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(vehicleId);
+    }
+
+    match /atendimentos/{orderId} {
+      allow get, list: if isActiveUsuario();
+      allow create: if isActiveUsuario()
+        && isValidId(orderId)
+        && isValidAtendimento(incoming());
+      allow update: if isActiveUsuario()
+        && isValidId(orderId)
+        && isValidAtendimento(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    match /financeiro_movimentacoes/{trxId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(trxId)
+        && isValidFinanceiroMovimentacao(incoming());
+      allow update: if isAdmin()
+        && isValidId(trxId)
+        && isValidFinanceiroMovimentacao(incoming())
+        && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(trxId);
+    }
+
+    match /estoque/{itemId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(itemId)
+        && isValidEstoqueItem(incoming());
+      allow update: if isAdmin()
+        && isValidId(itemId)
+        && isValidEstoqueItem(incoming())
+        && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    match /mensagens_alertas/{msgId} {
+      allow get, list: if isActiveUsuario()
+        && (isAdmin() || resource.data.recipientId == request.auth.uid);
+      allow create: if isAdmin()
+        && isValidId(msgId)
+        && isValidMensagemAlerta(incoming());
+      allow update: if isValidId(msgId)
+        && isValidMensagemAlerta(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            isActiveUsuario()
+            && existing().recipientId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['readAt', 'lida'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(msgId);
+    }
+  }
+}

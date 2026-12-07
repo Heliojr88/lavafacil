@@ -1,0 +1,6 @@
+{
+  "name": "LavaFácil",
+  "description": "Sistema simples e direto de gestão para lava-jato com controle de pátio por placa, financeiro, estoque e equipe.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
