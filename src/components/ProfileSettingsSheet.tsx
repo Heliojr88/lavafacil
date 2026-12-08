@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   CreditCard,
+  Crown,
   Edit3,
   KeyRound,
   Lock,
@@ -16,6 +17,7 @@ import {
   User,
 } from 'lucide-react';
 import { BottomSheet } from './BottomSheet';
+import { ProUpgradeGate } from './ProUpgradeGate';
 import { useLavaFacil } from '../context/LavaFacilContext';
 import {
   BRAZIL_STATES,
@@ -25,6 +27,7 @@ import {
   formatPhoneMask,
 } from '../data/fipeCatalog';
 import { PaymentFeesConfig } from '../types/lavafacil';
+import { getEmpresaPlanFullLabel } from '../utils/plans';
 
 interface ProfileSettingsSheetProps {
   open: boolean;
@@ -39,8 +42,11 @@ export function ProfileSettingsSheet({
 }: ProfileSettingsSheetProps) {
   const {
     state,
+    activeEmpresa,
     currentUser,
     isAdmin,
+    isCaixa,
+    isPro,
     updateOwnProfile,
     changeOwnPassword,
     updateShopSettings,
@@ -92,6 +98,7 @@ export function ProfileSettingsSheet({
   const [feesDraft, setFeesDraft] = useState<PaymentFeesConfig>(
     state.paymentFees
   );
+  const [showFeesUpgradeGate, setShowFeesUpgradeGate] = useState(false);
   const wasOpenRef = useRef(false);
 
   useEffect(() => {
@@ -124,6 +131,7 @@ export function ProfileSettingsSheet({
       setNewSvcName('');
       setNewSvcPrice('');
       setEditingSvcId(null);
+      setShowFeesUpgradeGate(false);
       setFeesDraft({
         ...state.paymentFees,
         creditInstallmentFees: { ...state.paymentFees.creditInstallmentFees },
@@ -250,7 +258,7 @@ export function ProfileSettingsSheet({
     logout();
   };
 
-  const roleLabel = isAdmin ? 'Administrador' : 'Funcionário';
+  const roleLabel = isAdmin ? 'Administrador' : isCaixa ? 'Caixa' : 'Funcionário';
 
   return (
     <BottomSheet
@@ -348,9 +356,10 @@ export function ProfileSettingsSheet({
               <input
                 type="text"
                 required
+                disabled={isCaixa}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-800/70 dark:disabled:text-slate-400"
               />
             </div>
 
@@ -360,10 +369,11 @@ export function ProfileSettingsSheet({
               </label>
               <input
                 type="tel"
+                disabled={isCaixa}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="(11) 99999-9999"
-                className="font-mono-num min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="font-mono-num min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-800/70 dark:disabled:text-slate-400"
               />
             </div>
 
@@ -373,20 +383,27 @@ export function ProfileSettingsSheet({
               </label>
               <input
                 type="email"
+                disabled={isCaixa}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="seu@email.com"
-                className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-800/70 dark:disabled:text-slate-400"
               />
             </div>
 
-            <button
-              type="submit"
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950"
-            >
-              <Check className="h-4 w-4" />
-              <span>Salvar Meus Dados</span>
-            </button>
+            {isCaixa ? (
+              <p className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
+                Os dados cadastrais do perfil Caixa são gerenciados pelo Administrador da empresa. Você pode alterar sua senha na aba <strong>Senha</strong>.
+              </p>
+            ) : (
+              <button
+                type="submit"
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950"
+              >
+                <Check className="h-4 w-4" />
+                <span>Salvar Meus Dados</span>
+              </button>
+            )}
           </form>
         )}
 
@@ -592,6 +609,41 @@ export function ProfileSettingsSheet({
             </div>
 
             {/* Meios de Pagamento e Taxas da Maquininha */}
+            {!isPro ? (
+              <div className="space-y-3 border-t border-slate-200 pt-5 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowFeesUpgradeGate((prev) => !prev)}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-left transition-colors hover:bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/30 dark:hover:bg-amber-950/50"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300">
+                      <Lock className="h-4.5 w-4.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">
+                          Taxas de Maquininha
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-950">
+                          PRO
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
+                        Pix, Débito e Crédito (1x a 12x) · Toque para liberar no Gestão Total Pro
+                      </p>
+                    </div>
+                  </div>
+                </button>
+
+                {showFeesUpgradeGate && (
+                  <ProUpgradeGate
+                    compact
+                    featureName="Configuração de Taxas de Maquininha"
+                  />
+                )}
+              </div>
+            ) : (
             <form
               onSubmit={handleSavePaymentFees}
               className="space-y-3 border-t border-slate-200 pt-5 dark:border-slate-800"
@@ -803,12 +855,25 @@ export function ProfileSettingsSheet({
                 <span>Salvar Taxas da Maquininha</span>
               </button>
             </form>
+            )}
           </div>
         )}
 
         {/* Section 4: Admin Shop Settings & Quick Staff Access */}
         {section === 'admin' && isAdmin && (
           <div className="space-y-5">
+            {activeEmpresa && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/60">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
+                  {isPro && <Crown className="h-4 w-4 text-amber-500" />}
+                  <span>Plano Atual</span>
+                </div>
+                <span className="text-xs font-extrabold text-sky-700 dark:text-sky-400">
+                  {getEmpresaPlanFullLabel(activeEmpresa.plano)}
+                </span>
+              </div>
+            )}
+
             <form onSubmit={handleSaveShop} className="space-y-4">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
                 <Building2 className="h-4 w-4 text-sky-600 dark:text-sky-400" />

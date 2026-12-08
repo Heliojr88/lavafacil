@@ -1,6 +1,47 @@
-export type AppTab = 'inicio' | 'financeiro' | 'estoque' | 'equipe';
+export type AppTab = 'inicio' | 'caixa' | 'financeiro' | 'estoque' | 'equipe';
 
-export type UserRole = 'admin' | 'funcionario';
+export type UserRole = 'super_admin' | 'admin' | 'caixa' | 'funcionario';
+
+export type EmpresaStatus = 'aguardando_aprovacao' | 'ativo' | 'bloqueado';
+
+export type EmpresaPlan = 'patio_organizado' | 'gestao_total';
+
+export interface EmpresaPaymentRecord {
+  id: string;
+  paidAt: string;
+  plan: EmpresaPlan;
+  amount: number;
+  daysAdded: number;
+  newDueDate: string;
+  note?: string;
+}
+
+export interface PlatformAnnouncement {
+  id: string;
+  ativo: boolean;
+  mensagem: string;
+  tipo: 'info' | 'warning';
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface EmpresaRecord {
+  id: string;
+  nomeFantasia: string;
+  cnpj: string;
+  nomeDono: string;
+  email: string;
+  telefone: string;
+  plano: EmpresaPlan;
+  status: EmpresaStatus;
+  ativo: boolean;
+  ownerUid: string;
+  createdAt: string;
+  approvedAt?: string;
+  dueDate?: string;
+  internalNotes?: string;
+  paymentHistory?: EmpresaPaymentRecord[];
+}
 
 export type WashStatus = 'Aguardando' | 'Lavando' | 'Pronto' | 'Concluído';
 
@@ -51,6 +92,7 @@ export interface PaymentFeesConfig {
 
 export interface AdminProfile {
   id: string;
+  empresaId?: string;
   name: string;
   username: string;
   email: string;
@@ -62,10 +104,12 @@ export interface AdminProfile {
 export interface AuthSession {
   userId: string;
   role: UserRole;
+  empresaId?: string;
 }
 
 export interface AuthenticatedUser {
   id: string;
+  empresaId: string;
   name: string;
   username: string;
   email: string;
@@ -76,6 +120,7 @@ export interface AuthenticatedUser {
 
 export interface Customer {
   id: string;
+  empresaId?: string;
   name: string;
   phone: string;
   cpf: string;
@@ -85,6 +130,7 @@ export interface Customer {
 
 export interface Vehicle {
   id: string;
+  empresaId?: string;
   plate: string; // Normalized uppercase e.g. ABC1D23 or KLM4820
   customerId: string;
   model: string;
@@ -96,6 +142,7 @@ export interface Vehicle {
 
 export interface WashOrder {
   id: string;
+  empresaId?: string;
   plate: string;
   vehicleId: string;
   customerId: string;
@@ -122,6 +169,7 @@ export interface WashOrder {
 
 export interface Transaction {
   id: string;
+  empresaId?: string;
   type: TransactionType;
   category: TransactionCategory;
   description: string;
@@ -141,6 +189,7 @@ export interface Transaction {
 
 export interface InventoryItem {
   id: string;
+  empresaId?: string;
   name: string;
   unit: InventoryUnit;
   quantity: number;
@@ -151,8 +200,10 @@ export interface InventoryItem {
 
 export interface StaffMember {
   id: string;
+  empresaId?: string;
   name: string;
   role: StaffRole;
+  perfil?: 'funcionario' | 'caixa' | 'admin';
   phone: string;
   email: string;
   username: string;
@@ -174,6 +225,7 @@ export interface ServiceCatalogItem {
 
 export interface StaffMessage {
   id: string;
+  empresaId?: string;
   recipientId: string;
   senderName: string;
   text: string;
@@ -183,6 +235,7 @@ export interface StaffMessage {
 }
 
 export interface LavaFacilState {
+  empresaId: string;
   shopSettings: ShopSettings;
   paymentFees: PaymentFeesConfig;
   adminProfile: AdminProfile;

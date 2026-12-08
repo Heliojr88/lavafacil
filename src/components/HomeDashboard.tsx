@@ -57,7 +57,6 @@ export function HomeDashboard() {
     state,
     currentUser,
     isAdmin,
-    desktopView,
     advanceOrderStatus,
     assignOrderStaff,
     markStaffMessageRead,
@@ -225,15 +224,13 @@ export function HomeDashboard() {
     },
   };
 
-  const isWide = desktopView === 'wide';
-
   return (
     <div className="space-y-5">
       {/* Admin Messages for Logged-in Employee */}
       {unreadAdminMessages.length > 0 && (
         <section
           aria-label="Mensagens do Administrador"
-          className="space-y-2.5"
+          className="grid grid-cols-1 gap-3 md:grid-cols-2"
         >
           {unreadAdminMessages.map((msg) => {
             const msgTime = new Date(msg.createdAt).toLocaleTimeString('pt-BR', {
@@ -296,7 +293,7 @@ export function HomeDashboard() {
             </span>
           </div>
 
-          <div className="space-y-2.5">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             {myPendingAlerts.map((order) => {
               const vehicle = state.vehicles.find(
                 (v) => v.id === order.vehicleId
@@ -549,16 +546,12 @@ export function HomeDashboard() {
       <section
         aria-label="Resumo do dia"
         className={`grid gap-3 ${
-          isAdmin ? (isWide ? 'grid-cols-3' : 'grid-cols-2') : 'grid-cols-2'
+          isAdmin ? 'grid-cols-2 md:grid-cols-3' : 'grid-cols-2'
         }`}
       >
         {/* Faturamento do dia - visible only to Admin */}
         {isAdmin && (
-          <div
-            className={`rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 ${
-              isWide ? 'order-2' : 'col-span-2'
-            }`}
-          >
+          <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-4 md:col-span-1 md:order-2 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
                 Faturamento do dia
@@ -576,7 +569,7 @@ export function HomeDashboard() {
 
         <div
           className={`rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 ${
-            isAdmin && isWide ? 'order-1' : ''
+            isAdmin ? 'md:order-1' : ''
           }`}
         >
           <div className="flex items-center justify-between">
@@ -593,11 +586,7 @@ export function HomeDashboard() {
           </p>
         </div>
 
-        <div
-          className={`rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 ${
-            isWide ? 'order-3' : ''
-          }`}
-        >
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 md:order-3 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
               Carros no pátio
@@ -668,11 +657,7 @@ export function HomeDashboard() {
             </p>
           </div>
         ) : (
-          <div
-            className={`grid gap-3 ${
-              isWide ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'
-            }`}
-          >
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
             {filteredOrders.map((order) => {
               const vehicle = state.vehicles.find(
                 (v) => v.id === order.vehicleId

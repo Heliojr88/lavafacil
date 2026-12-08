@@ -10,7 +10,7 @@ import { InventoryItem, InventoryUnit, PaymentMethod } from '../types/lavafacil'
 import { BottomSheet } from './BottomSheet';
 
 export function EstoqueView() {
-  const { state, isAdmin, desktopView, adjustInventory, addInventoryItem, showToast } =
+  const { state, isAdmin, adjustInventory, addInventoryItem, showToast } =
     useLavaFacil();
 
   const [restockItem, setRestockItem] = useState<InventoryItem | null>(null);
@@ -24,8 +24,6 @@ export function EstoqueView() {
   const [newQty, setNewQty] = useState('5');
   const [newMin, setNewMin] = useState('2');
   const [newCost, setNewCost] = useState('');
-
-  const isWide = desktopView === 'wide';
 
   const lowStockItems = useMemo(
     () => state.inventory.filter((item) => item.quantity <= item.minQuantity),
@@ -112,11 +110,7 @@ export function EstoqueView() {
       )}
 
       {/* Inventory grid */}
-      <div
-        className={`grid gap-3 ${
-          isWide ? 'grid-cols-2 lg:grid-cols-3' : 'grid-cols-1'
-        }`}
-      >
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {state.inventory.map((item) => {
           const isLow = item.quantity <= item.minQuantity;
 

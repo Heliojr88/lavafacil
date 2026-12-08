@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
-import { useLavaFacil } from '../context/LavaFacilContext';
 
 interface BottomSheetProps {
   open: boolean;
@@ -17,8 +16,6 @@ export function BottomSheet({
   subtitle,
   children,
 }: BottomSheetProps) {
-  const { desktopView } = useLavaFacil();
-
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -30,11 +27,9 @@ export function BottomSheet({
 
   if (!open) return null;
 
-  const isWide = desktopView === 'wide';
-
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -43,13 +38,7 @@ export function BottomSheet({
         className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px] transition-opacity"
         onClick={onClose}
       />
-      <div
-        className={`relative z-10 flex w-full flex-col bg-white text-slate-900 shadow-2xl dark:bg-slate-900 dark:text-slate-100 ${
-          isWide
-            ? 'max-h-[90vh] max-w-xl rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800'
-            : 'max-h-[90vh] max-w-[430px] rounded-t-3xl border-t border-slate-200 dark:border-slate-800'
-        }`}
-      >
+      <div className="relative z-10 flex max-h-[90vh] w-full flex-col rounded-t-3xl border-t border-slate-200 bg-white text-slate-900 shadow-2xl sm:max-w-xl sm:rounded-2xl sm:border dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
         <div className="flex justify-center pt-3 pb-1 sm:hidden">
           <div className="h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-700" />
         </div>

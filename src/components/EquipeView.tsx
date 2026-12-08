@@ -21,7 +21,6 @@ export function EquipeView() {
   const {
     state,
     isAdmin,
-    desktopView,
     addStaffMember,
     updateStaffMember,
     deleteStaffMember,
@@ -37,6 +36,9 @@ export function EquipeView() {
   // Form fields
   const [name, setName] = useState('');
   const [role, setRole] = useState<StaffRole>('Lavador');
+  const [perfil, setPerfil] = useState<'funcionario' | 'caixa' | 'admin'>(
+    'funcionario'
+  );
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -47,14 +49,13 @@ export function EquipeView() {
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
-  const isWide = desktopView === 'wide';
-
   if (!isAdmin) return null;
 
   const openCreateSheet = () => {
     setEditingMember(null);
     setName('');
     setRole('Lavador');
+    setPerfil('funcionario');
     setPhone('');
     setEmail('');
     setUsername('');
@@ -71,6 +72,7 @@ export function EquipeView() {
     setEditingMember(member);
     setName(member.name);
     setRole(member.role);
+    setPerfil(member.perfil || 'funcionario');
     setPhone(member.phone);
     setEmail(member.email);
     setUsername(member.username);
@@ -102,6 +104,7 @@ export function EquipeView() {
           id: editingMember.id,
           name,
           role,
+          perfil,
           phone,
           email,
           username,
@@ -122,6 +125,7 @@ export function EquipeView() {
         const res = await addStaffMember({
           name,
           role,
+          perfil,
           phone,
           email,
           username,
@@ -178,9 +182,7 @@ export function EquipeView() {
       </div>
 
       {/* Staff cards */}
-      <div
-        className={`grid gap-3 ${isWide ? 'grid-cols-2' : 'grid-cols-1'}`}
-      >
+      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
         {state.staff.map((member) => {
           const isActive = member.status === 'Ativo';
           const memberOrders = state.orders.filter(
@@ -221,6 +223,21 @@ export function EquipeView() {
                         {member.role}
                         {isAdmin ? ` · @${member.username}` : ''}
                       </p>
+                      <span
+                        className={`mt-1 inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                          member.perfil === 'caixa'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                            : member.perfil === 'admin'
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {member.perfil === 'caixa'
+                          ? 'Acesso: Caixa'
+                          : member.perfil === 'admin'
+                          ? 'Acesso: Administrador'
+                          : 'Acesso: Funcionário'}
+                      </span>
                     </div>
                   </div>
 
@@ -438,7 +455,7 @@ export function EquipeView() {
 
             <div>
               <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
-                Função
+                Função operacional
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {(
@@ -447,7 +464,13 @@ export function EquipeView() {
                   <button
                     key={r}
                     type="button"
-                    onClick={() => setRole(r)}
+                    onClick={() => {
+                      setRole(r);
+                      if (r === 'Atendimento / Caixa' && !editingMember) {
+                        setPerfil('caixa');
+                        setCommissionPct('0');
+                      }
+                    }}
                     className={`min-h-[46px] rounded-xl border px-2 text-xs font-bold transition-colors ${
                       role === r
                         ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
@@ -455,6 +478,55 @@ export function EquipeView() {
                     }`}
                   >
                     {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                Perfil de acesso no sistema *
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    {
+                      id: 'funcionario' as const,
+                      label: 'Funcionário',
+                      hint: 'Pátio e lavagens',
+                    },
+                    {
+                      id: 'caixa' as const,
+                      label: 'Caixa',
+                      hint: 'Receber e resumo',
+                    },
+                    {
+                      id: 'admin' as const,
+                      label: 'Administrador',
+                      hint: 'Acesso completo',
+                    },
+                  ]
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPerfil(opt.id)}
+                    className={`flex min-h-[54px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition-colors ${
+                      perfil === opt.id
+                        ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-slate-950'
+                        : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    <span className="text-xs font-bold">{opt.label}</span>
+                    <span
+                      className={`text-[10px] ${
+                        perfil === opt.id
+                          ? 'text-emerald-100 dark:text-slate-900'
+                          : 'text-slate-400 dark:text-slate-400'
+                      }`}
+                    >
+                      {opt.hint}
+                    </span>
                   </button>
                 ))}
               </div>

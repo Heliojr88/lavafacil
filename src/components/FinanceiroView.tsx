@@ -3,6 +3,7 @@ import {
   ArrowDownCircle,
   ArrowUpCircle,
   Car,
+  Lock,
   Plus,
   Wallet,
 } from 'lucide-react';
@@ -14,6 +15,7 @@ import {
 } from '../types/lavafacil';
 import { BottomSheet } from './BottomSheet';
 import { FinanceiroCompletoView } from './FinanceiroCompletoView';
+import { ProUpgradeGate } from './ProUpgradeGate';
 import { RelatoriosView } from './RelatoriosView';
 
 type FinanceSubTab = 'simples' | 'completo' | 'relatorios';
@@ -43,7 +45,7 @@ function isWithinPeriod(isoDate: string, period: SimpleFinancePeriod): boolean {
 }
 
 export function FinanceiroView() {
-  const { state, isAdmin, desktopView, addExpense, showToast } = useLavaFacil();
+  const { state, isAdmin, isCaixa, isPro, addExpense, showToast } = useLavaFacil();
   const [subTab, setSubTab] = useState<FinanceSubTab>('simples');
   const [period, setPeriod] = useState<'hoje' | 'semana' | 'mes'>('hoje');
   const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
@@ -54,22 +56,26 @@ export function FinanceiroView() {
   const [amount, setAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Pix');
 
-  const isWide = desktopView === 'wide';
-
   const periodTransactions = useMemo(() => {
     return state.transactions
-      .filter((t) => isWithinPeriod(t.date, period))
+      .filter(
+        (t) =>
+          isWithinPeriod(t.date, period) &&
+          (!isCaixa || t.type === 'entrada')
+      )
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [state.transactions, period]);
+  }, [state.transactions, period, isCaixa]);
 
   const summary = useMemo(() => {
     const entrou = periodTransactions
       .filter((t) => t.type === 'entrada')
       .reduce((sum, t) => sum + t.amount, 0);
 
-    const saiu = periodTransactions
-      .filter((t) => t.type === 'saida')
-      .reduce((sum, t) => sum + t.amount, 0);
+    const saiu = isCaixa
+      ? 0
+      : periodTransactions
+          .filter((t) => t.type === 'saida')
+          .reduce((sum, t) => sum + t.amount, 0);
 
     const saldo = entrou - saiu;
 
@@ -80,16 +86,16 @@ export function FinanceiroView() {
     ).length;
 
     return { entrou, saiu, saldo, carrosLavados };
-  }, [periodTransactions, state.orders, period]);
+  }, [periodTransactions, state.orders, period, isCaixa]);
 
-  if (!isAdmin) {
+  if (!isAdmin && !isCaixa) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
         <p className="text-base font-bold text-slate-900 dark:text-white">
-          Área exclusiva do Administrador
+          Área exclusiva do Administrador e Caixa
         </p>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          O faturamento e as despesas ficam disponíveis apenas para o dono do lava-jato.
+          O faturamento e os lançamentos financeiros ficam disponíveis apenas para perfis autorizados.
         </p>
       </div>
     );
@@ -125,68 +131,109 @@ export function FinanceiroView() {
 
   return (
     <div className="space-y-5">
-      {/* Sub-tabs: Financeiro Simples vs Financeiro Completo vs Relatórios */}
-      <div className="no-print grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900">
-        <button
-          type="button"
-          onClick={() => setSubTab('simples')}
-          className={`min-h-[44px] rounded-xl px-2 text-xs sm:text-sm font-bold transition-colors ${
-            subTab === 'simples'
-              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-              : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-          }`}
-        >
-          Simples
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('completo')}
-          className={`min-h-[44px] rounded-xl px-2 text-xs sm:text-sm font-bold transition-colors ${
-            subTab === 'completo'
-              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-              : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-          }`}
-        >
-          Completo
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('relatorios')}
-          className={`min-h-[44px] rounded-xl px-2 text-xs sm:text-sm font-bold transition-colors ${
-            subTab === 'relatorios'
-              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-              : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-          }`}
-        >
-          Relatórios
-        </button>
-      </div>
+      {/* Sub-tabs: Financeiro Simples vs Financeiro Completo vs Relatórios (Admin Only) */}
+      {isAdmin && (
+        <div className="no-print grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900">
+          <button
+            type="button"
+            onClick={() => setSubTab('simples')}
+            className={`min-h-[44px] rounded-xl px-2 text-xs sm:text-sm font-bold transition-colors ${
+              subTab === 'simples'
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            Simples
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('completo')}
+            className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs sm:text-sm font-bold transition-colors ${
+              subTab === 'completo'
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            <span>Completo</span>
+            {!isPro && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                <Lock className="h-2.5 w-2.5" />
+                PRO
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('relatorios')}
+            className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs sm:text-sm font-bold transition-colors ${
+              subTab === 'relatorios'
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            <span>Relatórios</span>
+            {!isPro && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                <Lock className="h-2.5 w-2.5" />
+                PRO
+              </span>
+            )}
+          </button>
+        </div>
+      )}
 
-      {subTab === 'completo' ? (
-        <FinanceiroCompletoView />
-      ) : subTab === 'relatorios' ? (
-        <RelatoriosView />
+      {isAdmin && subTab === 'completo' ? (
+        isPro ? (
+          <FinanceiroCompletoView />
+        ) : (
+          <ProUpgradeGate featureName="Financeiro Completo e Previsão Mês a Mês" />
+        )
+      ) : isAdmin && subTab === 'relatorios' ? (
+        isPro ? (
+          <RelatoriosView />
+        ) : (
+          <ProUpgradeGate featureName="Relatórios Gerenciais em PDF" />
+        )
       ) : (
         <>
           {/* Header + Period selector */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                Financeiro Simples
+                {isCaixa ? 'Financeiro Simples (Caixa)' : 'Financeiro Simples'}
               </h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                Tudo que entrou e saiu sem complicação
+                {isCaixa
+                  ? 'Resumo das entradas recebidas e total de lavagens concluídas no período'
+                  : isPro
+                  ? 'Tudo que entrou e saiu sem complicação'
+                  : 'Resumo básico das entradas e atendimentos concluídos'}
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setExpenseSheetOpen(true)}
-              className="flex min-h-[46px] items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white transition-colors hover:bg-rose-700 active:scale-[0.98] dark:bg-rose-500 dark:text-slate-950 dark:hover:bg-rose-400"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Nova saída / gasto</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setExpenseSheetOpen(true)}
+                className={`flex min-h-[46px] items-center gap-1.5 rounded-xl px-4 text-sm font-bold transition-colors active:scale-[0.98] ${
+                  isPro
+                    ? 'bg-rose-600 text-white hover:bg-rose-700 dark:bg-rose-500 dark:text-slate-950 dark:hover:bg-rose-400'
+                    : 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
+                }`}
+              >
+                {isPro ? (
+                  <Plus className="h-4 w-4" />
+                ) : (
+                  <Lock className="h-4 w-4" />
+                )}
+                <span>Nova saída / gasto</span>
+                {!isPro && (
+                  <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-950">
+                    PRO
+                  </span>
+                )}
+              </button>
+            )}
           </div>
 
           {/* Period segmented filter */}
@@ -213,35 +260,33 @@ export function FinanceiroView() {
       {/* Summary cards */}
       <div
         className={`grid gap-3 ${
-          isWide ? 'grid-cols-4' : 'grid-cols-2'
+          isCaixa ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'
         }`}
       >
-        <div
-          className={`rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 ${
-            isWide ? '' : 'col-span-2'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
-              Saldo do período (Entrou - Saiu)
-            </span>
-            <Wallet className="h-5 w-5 text-sky-600 dark:text-sky-400" />
+        {!isCaixa && (
+          <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-4 lg:col-span-1 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
+                Saldo do período (Entrou - Saiu)
+              </span>
+              <Wallet className="h-5 w-5 text-sky-600 dark:text-sky-400" />
+            </div>
+            <p
+              className={`font-mono-num mt-1.5 text-3xl font-bold ${
+                summary.saldo >= 0
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {formatCurrencyBRL(summary.saldo)}
+            </p>
           </div>
-          <p
-            className={`font-mono-num mt-1.5 text-3xl font-bold ${
-              summary.saldo >= 0
-                ? 'text-emerald-700 dark:text-emerald-400'
-                : 'text-rose-600 dark:text-rose-400'
-            }`}
-          >
-            {formatCurrencyBRL(summary.saldo)}
-          </p>
-        </div>
+        )}
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-              Faturamento bruto
+              {isCaixa ? 'Total recebido no período' : 'Faturamento bruto'}
             </span>
             <ArrowUpCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           </div>
@@ -249,28 +294,30 @@ export function FinanceiroView() {
             {formatCurrencyBRL(summary.entrou)}
           </p>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Dinheiro que entrou
+            Entradas de lavagens confirmadas
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-              Gastos e saídas
-            </span>
-            <ArrowDownCircle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+        {!isCaixa && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                Gastos e saídas
+              </span>
+              <ArrowDownCircle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+            </div>
+            <p className="font-mono-num mt-1.5 text-xl font-bold text-rose-700 dark:text-rose-400">
+              {formatCurrencyBRL(summary.saiu)}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Produtos, contas e equipe
+            </p>
           </div>
-          <p className="font-mono-num mt-1.5 text-xl font-bold text-rose-700 dark:text-rose-400">
-            {formatCurrencyBRL(summary.saiu)}
-          </p>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Produtos, contas e equipe
-          </p>
-        </div>
+        )}
 
         <div
-          className={`rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 ${
-            isWide ? '' : 'col-span-2 flex items-center justify-between'
+          className={`flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 lg:block dark:border-slate-800 dark:bg-slate-900 ${
+            isCaixa ? '' : 'col-span-2 lg:col-span-1'
           }`}
         >
           <div>
@@ -288,7 +335,9 @@ export function FinanceiroView() {
       {/* History */}
       <section aria-label="Histórico financeiro" className="space-y-3">
         <h3 className="text-base font-bold text-slate-900 dark:text-white">
-          Histórico de entradas e saídas ({periodTransactions.length})
+          {isCaixa
+            ? `Recebimentos registrados (${periodTransactions.length})`
+            : `Histórico de entradas e saídas (${periodTransactions.length})`}
         </h3>
 
         {periodTransactions.length === 0 ? (
@@ -330,7 +379,7 @@ export function FinanceiroView() {
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         {dateLabel} às {timeLabel} · {trx.category} · {trx.paymentMethod}
                       </p>
-                      {hasFee && (
+                      {isPro && hasFee && (
                         <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                           Líquido:{' '}
                           <strong className="font-mono-num text-emerald-700 dark:text-emerald-400">
@@ -379,13 +428,27 @@ export function FinanceiroView() {
         )}
       </section>
 
-      {/* New Expense Bottom Sheet */}
+      {/* New Expense Bottom Sheet (Admin Only, gated for Pátio Organizado) */}
+      {isAdmin && (
       <BottomSheet
         open={expenseSheetOpen}
         onClose={() => setExpenseSheetOpen(false)}
-        title="Registrar Nova Saída / Gasto"
-        subtitle="Compra de produto, água, luz ou pagamento de equipe"
+        title={
+          isPro ? 'Registrar Nova Saída / Gasto' : 'Recurso do Plano Gestão Total Pro'
+        }
+        subtitle={
+          isPro
+            ? 'Compra de produto, água, luz ou pagamento de equipe'
+            : 'Lançamento de despesas e controle completo de caixa'
+        }
       >
+        {!isPro ? (
+          <ProUpgradeGate
+            compact
+            featureName="Lançamento de Despesas e Gastos"
+            onClose={() => setExpenseSheetOpen(false)}
+          />
+        ) : (
         <form onSubmit={handleCreateExpense} className="space-y-4">
           <div>
             <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
@@ -473,7 +536,9 @@ export function FinanceiroView() {
             Salvar Saída
           </button>
         </form>
+        )}
       </BottomSheet>
+      )}
         </>
       )}
     </div>

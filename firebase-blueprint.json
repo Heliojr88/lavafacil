@@ -1,27 +1,52 @@
 {
   "entities": {
-    "EmpresaConfig": {
-      "title": "EmpresaConfig",
-      "description": "Configurações gerais do lava-jato, tabela de serviços/preços e taxas da maquininha.",
+    "Empresa": {
+      "title": "Empresa",
+      "description": "Cadastro de cada lava-jato assinante da plataforma SaaS com plano, dados cadastrais e status de aprovação/bloqueio.",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 64 },
+        "id": { "type": "string", "maxLength": 128 },
+        "nomeFantasia": { "type": "string", "maxLength": 140 },
+        "cnpj": { "type": "string", "maxLength": 32 },
+        "nomeDono": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 140 },
+        "telefone": { "type": "string", "maxLength": 40 },
+        "plano": { "type": "string", "enum": ["patio_organizado", "gestao_total"] },
+        "status": { "type": "string", "enum": ["aguardando_aprovacao", "ativo", "bloqueado"] },
+        "ativo": { "type": "boolean" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "internalNotes": { "type": "string", "maxLength": 500 },
+        "paymentHistory": { "type": "array", "description": "Histórico de mensalidades renovadas da empresa." }
+      },
+      "required": ["id", "nomeFantasia", "nomeDono", "email", "telefone", "plano", "status", "ativo", "ownerUid", "createdAt"]
+    },
+    "EmpresaConfig": {
+      "title": "EmpresaConfig",
+      "description": "Configurações gerais do lava-jato, tabela de serviços/preços e taxas da maquininha isoladas por empresaId.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "empresaId": { "type": "string", "maxLength": 128 },
         "shopSettings": { "type": "object" },
         "serviceCatalog": { "type": "array" },
         "paymentFees": { "type": "object" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["id", "shopSettings", "serviceCatalog", "paymentFees", "updatedAt"]
+      "required": ["id", "empresaId", "shopSettings", "serviceCatalog", "paymentFees", "updatedAt"]
     },
     "Usuario": {
       "title": "Usuario",
-      "description": "Usuários do sistema (Administrador e Funcionários) vinculados ao UID do Firebase Auth.",
+      "description": "Usuários do sistema (Super Admin, Administrador e Funcionários) vinculados ao UID do Firebase Auth e ao empresaId.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "empresaId": { "type": "string", "maxLength": 128 },
         "nome": { "type": "string", "maxLength": 120 },
         "usuario": { "type": "string", "maxLength": 80 },
-        "perfil": { "type": "string", "enum": ["admin", "funcionario"] },
+        "perfil": { "type": "string", "enum": ["super_admin", "admin", "caixa", "funcionario"] },
         "comissao": { "type": "number" },
         "telefone": { "type": "string", "maxLength": 40 },
         "ativo": { "type": "boolean" },
@@ -30,14 +55,15 @@
         "escala": { "type": "string", "enum": ["Ativo", "Folga"] },
         "paymentNote": { "type": "string", "maxLength": 240 }
       },
-      "required": ["id", "nome", "usuario", "perfil", "comissao", "telefone", "ativo"]
+      "required": ["id", "empresaId", "nome", "usuario", "perfil", "comissao", "telefone", "ativo"]
     },
     "ClienteVeiculo": {
       "title": "ClienteVeiculo",
-      "description": "Cadastro de veículo indexado por placa com os dados do cliente proprietário.",
+      "description": "Cadastro de veículo indexado por placa com os dados do cliente proprietário isolados por empresaId.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "empresaId": { "type": "string", "maxLength": 128 },
         "plate": { "type": "string", "maxLength": 16 },
         "model": { "type": "string", "maxLength": 120 },
         "color": { "type": "string", "maxLength": 60 },
@@ -51,14 +77,15 @@
         "customerEmail": { "type": "string", "maxLength": 140 },
         "customerCreatedAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["id", "plate", "model", "color", "customerId", "customerName"]
+      "required": ["id", "empresaId", "plate", "model", "color", "customerId", "customerName"]
     },
     "Atendimento": {
       "title": "Atendimento",
-      "description": "Ordens de lavagem no pátio com serviços, status, responsável, valores, taxas e auditoria.",
+      "description": "Ordens de lavagem no pátio com serviços, status, responsável, valores, taxas e isolamento por empresaId.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "empresaId": { "type": "string", "maxLength": 128 },
         "plate": { "type": "string", "maxLength": 16 },
         "vehicleId": { "type": "string", "maxLength": 128 },
         "customerId": { "type": "string", "maxLength": 128 },
@@ -82,14 +109,15 @@
         "createdByName": { "type": "string", "maxLength": 120 },
         "completedByName": { "type": "string", "maxLength": 120 }
       },
-      "required": ["id", "plate", "vehicleId", "customerId", "serviceType", "price", "status", "commissionPercent", "commissionPaid", "createdAt"]
+      "required": ["id", "empresaId", "plate", "vehicleId", "customerId", "serviceType", "price", "status", "commissionPercent", "commissionPaid", "createdAt"]
     },
     "FinanceiroMovimentacao": {
       "title": "FinanceiroMovimentacao",
-      "description": "Entradas líquidas, parcelas futuras de cartão, despesas gerais, compras de estoque e comissões.",
+      "description": "Entradas líquidas, parcelas futuras de cartão, despesas gerais, compras de estoque e comissões por empresaId.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "empresaId": { "type": "string", "maxLength": 128 },
         "type": { "type": "string", "enum": ["entrada", "saida"] },
         "category": { "type": "string", "enum": ["Lavagem", "Produtos", "Água e Luz", "Comissão / Equipe", "Outros"] },
         "description": { "type": "string", "maxLength": 240 },
@@ -106,14 +134,15 @@
         "createdAtRef": { "type": "string", "maxLength": 64 },
         "completedByName": { "type": "string", "maxLength": 120 }
       },
-      "required": ["id", "type", "category", "description", "amount", "paymentMethod", "date"]
+      "required": ["id", "empresaId", "type", "category", "description", "amount", "paymentMethod", "date"]
     },
     "EstoqueItem": {
       "title": "EstoqueItem",
-      "description": "Produtos e insumos do lava-jato com quantidade atual, nível mínimo e último custo.",
+      "description": "Produtos e insumos do lava-jato isolados por empresaId.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "empresaId": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "maxLength": 140 },
         "unit": { "type": "string", "enum": ["litros", "frascos", "unidades", "kg"] },
         "quantity": { "type": "number" },
@@ -121,14 +150,15 @@
         "lastCost": { "type": "number" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["id", "name", "unit", "quantity", "minQuantity", "updatedAt"]
+      "required": ["id", "empresaId", "name", "unit", "quantity", "minQuantity", "updatedAt"]
     },
     "MensagemAlerta": {
       "title": "MensagemAlerta",
-      "description": "Mensagens enviadas pelo Administrador aos funcionários com status de leitura.",
+      "description": "Mensagens enviadas pelo Administrador aos funcionários da mesma empresa.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
+        "empresaId": { "type": "string", "maxLength": 128 },
         "recipientId": { "type": "string", "maxLength": 128 },
         "senderName": { "type": "string", "maxLength": 120 },
         "text": { "type": "string", "maxLength": 500 },
@@ -136,37 +166,59 @@
         "readAt": { "type": "string", "maxLength": 64 },
         "lida": { "type": "boolean" }
       },
-      "required": ["id", "recipientId", "senderName", "text", "createdAt", "lida"]
+      "required": ["id", "empresaId", "recipientId", "senderName", "text", "createdAt", "lida"]
+    },
+    "PlataformaConfig": {
+      "title": "PlataformaConfig",
+      "description": "Comunicado global da plataforma SaaS exibido aos assinantes ativos.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ativo": { "type": "boolean" },
+        "mensagem": { "type": "string", "maxLength": 400 },
+        "tipo": { "type": "string", "enum": ["info", "warning"] },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["id", "ativo", "mensagem", "updatedAt"]
     }
   },
   "firestore": {
+    "/empresas/{empresaId}": {
+      "schema": { "$ref": "#/entities/Empresa" },
+      "description": "Empresas assinantes da plataforma SaaS LavaFácil (status de aprovação, bloqueio e plano)."
+    },
     "/empresa_config/{configId}": {
       "schema": { "$ref": "#/entities/EmpresaConfig" },
-      "description": "Configuração única ('geral') com dados da empresa, catálogo de serviços e taxas de maquininha."
+      "description": "Configuração por empresa (docId = empresaId) com dados cadastrais, catálogo de serviços e taxas."
     },
     "/usuarios/{userId}": {
       "schema": { "$ref": "#/entities/Usuario" },
-      "description": "Usuários de acesso do LavaFácil (Administrador e Funcionários)."
+      "description": "Usuários de acesso (Super Admin, Administrador da empresa e Funcionários)."
     },
     "/clientes_veiculos/{vehicleId}": {
       "schema": { "$ref": "#/entities/ClienteVeiculo" },
-      "description": "Veículos e dados dos clientes indexados por placa."
+      "description": "Veículos e clientes indexados por placa, isolados por empresaId."
     },
     "/atendimentos/{orderId}": {
       "schema": { "$ref": "#/entities/Atendimento" },
-      "description": "Atendimentos e lavagens em aberto e concluídos."
+      "description": "Atendimentos e lavagens em aberto e concluídos, isolados por empresaId."
     },
     "/financeiro_movimentacoes/{trxId}": {
       "schema": { "$ref": "#/entities/FinanceiroMovimentacao" },
-      "description": "Movimentações financeiras (entradas líquidas, despesas e comissões)."
+      "description": "Movimentações financeiras (entradas líquidas, despesas e comissões), isoladas por empresaId."
     },
     "/estoque/{itemId}": {
       "schema": { "$ref": "#/entities/EstoqueItem" },
-      "description": "Insumos e produtos em estoque."
+      "description": "Insumos e produtos em estoque, isolados por empresaId."
     },
     "/mensagens_alertas/{msgId}": {
       "schema": { "$ref": "#/entities/MensagemAlerta" },
-      "description": "Recados do Administrador para os funcionários."
+      "description": "Recados do Administrador para os funcionários, isolados por empresaId."
+    },
+    "/plataforma_config/{configId}": {
+      "schema": { "$ref": "#/entities/PlataformaConfig" },
+      "description": "Comunicado global e configurações da plataforma gerenciados pelo Super Admin."
     }
   }
 }

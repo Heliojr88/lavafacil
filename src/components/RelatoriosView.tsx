@@ -21,6 +21,7 @@ import {
   formatPlateDisplay,
 } from '../data/fipeCatalog';
 import { generateRelatorioPdf } from '../utils/reportPdfGenerator';
+import { ProUpgradeGate } from './ProUpgradeGate';
 
 type ReportPreset = 'hoje' | 'semana' | 'mes' | '30dias' | 'personalizado';
 type ReportScope =
@@ -92,7 +93,7 @@ function parsePaymentGroup(raw: string): 'Pix' | 'Dinheiro' | 'Cartão de Débit
 }
 
 export function RelatoriosView() {
-  const { state, showToast } = useLavaFacil();
+  const { state, isPro, showToast } = useLavaFacil();
   const { shopSettings } = state;
 
   const initialRange = useMemo(() => getPresetRange('mes'), []);
@@ -470,6 +471,10 @@ export function RelatoriosView() {
   };
 
   const handleGeneratePdf = async () => {
+    if (!isPro) {
+      showToast('Recurso exclusivo do plano Gestão Total Pro.', 'warning');
+      return;
+    }
     if (isGeneratingPdf) return;
     setIsGeneratingPdf(true);
     try {
@@ -507,6 +512,10 @@ export function RelatoriosView() {
       setIsGeneratingPdf(false);
     }
   };
+
+  if (!isPro) {
+    return <ProUpgradeGate featureName="Relatórios Gerenciais em PDF" />;
+  }
 
   return (
     <div className="space-y-4">
