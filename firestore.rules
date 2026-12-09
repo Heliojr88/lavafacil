@@ -100,7 +100,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'nomeFantasia', 'cnpj', 'nomeDono', 'email', 'telefone',
           'plano', 'status', 'ativo', 'ownerUid', 'createdAt',
-          'approvedAt', 'dueDate', 'internalNotes', 'paymentHistory'
+          'approvedAt', 'dueDate', 'internalNotes', 'paymentHistory',
+          'assinaturaStatusPagamento', 'assinaturaMetodo', 'assinaturaGateway',
+          'assinaturaIdExterno', 'assinaturaUltimoPagamentoEm',
+          'assinaturaProximoVencimento', 'historicoAssinatura'
         ])
         && isValidId(data.id)
         && isNonEmptyStr(data.nomeFantasia, 140)
@@ -122,6 +125,29 @@ service cloud.firestore {
             data.paymentHistory is list
             && data.paymentHistory.size() <= 50
             && (data.paymentHistory.size() == 0 || data.paymentHistory[0] is map)
+          )
+        )
+        && (
+          !('assinaturaStatusPagamento' in data)
+          || data.assinaturaStatusPagamento in ['pago', 'pendente', 'atrasado', 'isento']
+        )
+        && (
+          !('assinaturaMetodo' in data)
+          || data.assinaturaMetodo in ['pix', 'cartao_credito', 'boleto', 'manual', '']
+        )
+        && (
+          !('assinaturaGateway' in data)
+          || data.assinaturaGateway in ['manual', 'asaas', 'mercadopago', 'stripe']
+        )
+        && isOptStr(data, 'assinaturaIdExterno', 120)
+        && isOptStr(data, 'assinaturaUltimoPagamentoEm', 64)
+        && isOptStr(data, 'assinaturaProximoVencimento', 32)
+        && (
+          !('historicoAssinatura' in data)
+          || (
+            data.historicoAssinatura is list
+            && data.historicoAssinatura.size() <= 50
+            && (data.historicoAssinatura.size() == 0 || data.historicoAssinatura[0] is map)
           )
         );
     }
@@ -317,6 +343,12 @@ service cloud.firestore {
             incoming().ownerUid == request.auth.uid
             && incoming().status == 'aguardando_aprovacao'
             && incoming().ativo == false
+            && incoming().assinaturaStatusPagamento == 'pendente'
+            && incoming().assinaturaGateway == 'manual'
+            && (!('assinaturaIdExterno' in incoming()) || incoming().assinaturaIdExterno == '')
+            && !('assinaturaUltimoPagamentoEm' in incoming())
+            && (!('historicoAssinatura' in incoming()) || incoming().historicoAssinatura.size() == 0)
+            && (!('paymentHistory' in incoming()) || incoming().paymentHistory.size() == 0)
           )
         );
       allow update: if isSuperAdmin()

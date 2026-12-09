@@ -29,21 +29,21 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-          <div className="w-full max-w-md space-y-4 rounded-2xl border border-rose-200 bg-white p-6 text-center shadow-sm dark:border-rose-900 dark:bg-slate-900">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+        <div className="flex min-h-screen items-center justify-center bg-background luxury-glow-bg p-4 text-foreground">
+          <div className="luxury-card w-full max-w-md space-y-4 rounded-2xl border-rose-500/35 p-6 text-center shadow-2xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-rose-500/35 bg-rose-500/15 text-rose-400">
               <AlertTriangle className="h-6 w-6" />
             </div>
-            <h1 className="text-lg font-bold">
+            <h1 className="font-display text-lg font-extrabold text-foreground">
               Algo deu errado na conexão
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
+            <p className="text-sm text-muted-foreground">
               Não foi possível concluir a operação no momento. Recarregue o aplicativo para tentar novamente.
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950"
+              className="btn-electric inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm"
             >
               <RotateCcw className="h-4 w-4" />
               <span>Recarregar LavaFácil</span>

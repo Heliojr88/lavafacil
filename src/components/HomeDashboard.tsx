@@ -202,25 +202,25 @@ export function HomeDashboard() {
       label: 'Aguardando',
       icon: Clock,
       classes:
-        'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700',
+        'border-border bg-background/70 text-muted-foreground',
     },
     Lavando: {
       label: 'Lavando',
       icon: Droplets,
       classes:
-        'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
+        'border-primary/35 bg-primary/12 text-sky-800 dark:text-primary',
     },
     Pronto: {
       label: 'Pronto',
       icon: Sparkles,
       classes:
-        'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
+        'border-accent/40 bg-accent/15 text-amber-800 dark:text-accent',
     },
     Concluído: {
       label: 'Concluído',
       icon: CheckCircle2,
       classes:
-        'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
+        'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
     },
   };
 
@@ -240,30 +240,30 @@ export function HomeDashboard() {
             return (
               <div
                 key={msg.id}
-                className="rounded-2xl border-2 border-indigo-300 bg-indigo-50 p-4 shadow-xs dark:border-indigo-700 dark:bg-indigo-950/45"
+                className="luxury-card rounded-2xl border-primary/45 bg-primary/10 p-4"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 py-0.5 text-xs font-bold text-white dark:bg-indigo-500 dark:text-slate-950">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-2.5 py-0.5 text-xs font-bold text-white dark:text-slate-950">
                     <Megaphone className="h-3.5 w-3.5" />
                     <span>Mensagem do Administrador</span>
                   </span>
-                  <span className="font-mono-num text-xs font-semibold text-indigo-800 dark:text-indigo-200">
+                  <span className="font-kpi text-xs font-semibold text-sky-800 dark:text-primary">
                     {msgTime}
                   </span>
                 </div>
 
-                <p className="mt-2.5 text-sm font-bold leading-relaxed text-slate-900 dark:text-white">
+                <p className="mt-2.5 text-sm font-bold leading-relaxed text-foreground">
                   {msg.text}
                 </p>
 
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-indigo-200/80 pt-2.5 dark:border-indigo-800/70">
-                  <span className="text-xs font-medium text-indigo-800 dark:text-indigo-200">
-                    Enviado por: <strong>{msg.senderName}</strong>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-primary/20 pt-2.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Enviado por: <strong className="text-foreground">{msg.senderName}</strong>
                   </span>
                   <button
                     type="button"
                     onClick={() => markStaffMessageRead(msg.id)}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 text-xs font-bold text-white transition-colors hover:bg-indigo-700 active:scale-[0.99] dark:bg-indigo-500 dark:text-slate-950 dark:hover:bg-indigo-400"
+                    className="btn-electric inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-xs"
                   >
                     <CheckCheck className="h-4 w-4" />
                     <span>Ciente / Marcar como lida</span>
@@ -283,12 +283,12 @@ export function HomeDashboard() {
         >
           <div className="flex items-center justify-between gap-2 px-0.5">
             <div className="flex items-center gap-2">
-              <BellRing className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              <BellRing className="h-4 w-4 text-amber-600 dark:text-accent" />
+              <h2 className="font-display text-sm font-bold text-foreground">
                 Seus Alertas de Serviço ({myPendingAlerts.length})
               </h2>
             </div>
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] font-medium text-muted-foreground">
               Sob sua responsabilidade
             </span>
           </div>
@@ -310,18 +310,18 @@ export function HomeDashboard() {
               return (
                 <div
                   key={order.id}
-                  className={`rounded-2xl border p-4 shadow-xs transition-colors ${
+                  className={`luxury-card rounded-2xl p-4 transition-colors ${
                     isWaiting
-                      ? 'border-amber-300 bg-amber-50/90 dark:border-amber-800/80 dark:bg-amber-950/35'
-                      : 'border-sky-300 bg-sky-50/90 dark:border-sky-800/80 dark:bg-sky-950/35'
+                      ? 'border-accent/40 bg-accent/10'
+                      : 'border-primary/40 bg-primary/10'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-xs font-bold ${
                         isWaiting
-                          ? 'border-amber-300 bg-amber-100/90 text-amber-900 dark:border-amber-700 dark:bg-amber-900/60 dark:text-amber-200'
-                          : 'border-sky-300 bg-sky-100/90 text-sky-900 dark:border-sky-700 dark:bg-sky-900/60 dark:text-sky-200'
+                          ? 'border-accent/40 bg-accent/15 text-amber-800 dark:text-accent'
+                          : 'border-primary/35 bg-primary/15 text-sky-800 dark:text-primary'
                       }`}
                     >
                       {isWaiting ? (
@@ -341,10 +341,10 @@ export function HomeDashboard() {
                     </span>
 
                     <span
-                      className={`font-mono-num inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold ${
+                      className={`font-kpi inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold ${
                         isWaiting
-                          ? 'bg-amber-200/70 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100'
-                          : 'bg-sky-200/70 text-sky-950 dark:bg-sky-900/70 dark:text-sky-100'
+                          ? 'bg-accent/20 text-amber-900 dark:text-accent'
+                          : 'bg-primary/20 text-sky-900 dark:text-primary'
                       }`}
                     >
                       <Clock className="h-3.5 w-3.5" />
@@ -358,14 +358,14 @@ export function HomeDashboard() {
                     </span>
                   </div>
 
-                  <p className="mt-2.5 text-sm font-semibold leading-snug text-slate-900 dark:text-white">
+                  <p className="mt-2.5 text-sm font-semibold leading-snug text-foreground">
                     {isWaiting
                       ? `O veículo ${modelName} (${plateFmt}) está sob sua responsabilidade aguardando início da lavagem.`
                       : `O veículo ${modelName} (${plateFmt}) está sob sua responsabilidade aguardando conclusão/recebimento.`}
                   </p>
 
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                    Serviço: <strong>{order.serviceType}</strong>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Serviço: <strong className="text-foreground">{order.serviceType}</strong>
                   </p>
 
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -373,7 +373,7 @@ export function HomeDashboard() {
                       <button
                         type="button"
                         onClick={() => advanceOrderStatus(order.id, 'Lavando')}
-                        className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-4 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 active:scale-[0.99]"
+                        className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-4 text-sm font-bold text-slate-950 transition-all hover:brightness-110 active:scale-[0.99]"
                       >
                         <Droplets className="h-4 w-4" />
                         <span>Iniciar Lavagem</span>
@@ -385,7 +385,7 @@ export function HomeDashboard() {
                         <button
                           type="button"
                           onClick={() => advanceOrderStatus(order.id, 'Pronto')}
-                          className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-700 active:scale-[0.99] dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                          className="btn-electric flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl px-4 text-sm"
                         >
                           <Sparkles className="h-4 w-4" />
                           <span>Marcar como Pronto</span>
@@ -394,7 +394,7 @@ export function HomeDashboard() {
                           <button
                             type="button"
                             onClick={() => setOrderToComplete(order)}
-                            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-600 bg-white px-3.5 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-50 dark:border-emerald-500 dark:bg-slate-900 dark:text-emerald-300"
+                            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-500/45 bg-emerald-500/12 px-3.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
                           >
                             <CheckCircle2 className="h-4 w-4" />
                             <span>Concluir e Receber</span>
@@ -408,13 +408,13 @@ export function HomeDashboard() {
                         <button
                           type="button"
                           onClick={() => setOrderToComplete(order)}
-                          className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white transition-colors hover:bg-emerald-700 active:scale-[0.99] dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                          className="btn-luxury-primary flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl px-4 text-sm"
                         >
                           <CheckCircle2 className="h-4 w-4" />
                           <span>Concluir e Receber</span>
                         </button>
                       ) : (
-                        <div className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-white/80 px-3 text-xs font-bold text-sky-900 dark:border-sky-800 dark:bg-slate-900/70 dark:text-sky-200">
+                        <div className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-primary/30 bg-background/70 px-3 text-xs font-bold text-foreground">
                           <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                           <span>Pronto · Aguardando recebimento no caixa</span>
                         </div>
@@ -431,20 +431,20 @@ export function HomeDashboard() {
       {/* Primary Quick Action Bar: Search or Register by PLACA */}
       <section
         aria-label="Buscar ou cadastrar por placa"
-        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+        className="luxury-card rounded-2xl p-4 sm:p-5"
       >
         <div className="mb-2.5 flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+          <h2 className="font-display text-base font-bold text-foreground">
             Buscar ou cadastrar por PLACA
           </h2>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
+          <span className="text-xs text-muted-foreground">
             Mercosul ou antiga
           </span>
         </div>
 
         <form onSubmit={handleSearchSubmit} className="flex gap-2">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
               maxLength={8}
@@ -452,13 +452,13 @@ export function HomeDashboard() {
               onChange={(e) => setPlateInput(e.target.value.toUpperCase())}
               placeholder="Ex: ABC1D23"
               aria-label="Digite a placa do carro"
-              className="font-mono-num min-h-[52px] w-full rounded-xl border-2 border-slate-300 bg-slate-50 pr-4 pl-11 text-lg font-bold uppercase tracking-wider text-slate-900 placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 focus:border-sky-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-sky-400"
+              className="luxury-input font-kpi min-h-[52px] w-full rounded-xl pr-4 pl-11 text-lg font-bold uppercase tracking-wider placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:tracking-normal"
             />
           </div>
 
           <button
             type="submit"
-            className="flex min-h-[52px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-700 active:scale-[0.98] dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+            className="btn-electric flex min-h-[52px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 text-sm"
           >
             {exactVehicleMatch ? (
               <>
@@ -476,7 +476,7 @@ export function HomeDashboard() {
 
         {/* Instant live results dropdown inside the search block */}
         {normalizedQuery.length > 0 && (
-          <div className="mt-3 space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <div className="mt-3 space-y-2 border-t border-border pt-3">
             {matchingVehicles.length > 0 ? (
               matchingVehicles.map((veh) => {
                 const owner = state.customers.find(
@@ -490,39 +490,39 @@ export function HomeDashboard() {
                       setSelectedExistingPlate(veh.plate);
                       setPlateInput('');
                     }}
-                    className="flex min-h-[54px] w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-left transition-colors hover:border-sky-500 hover:bg-sky-50 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:border-sky-400"
+                    className="flex min-h-[54px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-background/60 px-3.5 py-2 text-left transition-colors hover:border-primary/50 hover:bg-primary/10"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono-num text-sm font-bold text-slate-900 dark:text-white">
+                        <span className="font-kpi text-sm font-bold text-foreground">
                           {formatPlateDisplay(veh.plate)}
                         </span>
-                        <span className="text-slate-400">·</span>
-                        <span className="truncate text-sm font-medium text-slate-700 dark:text-slate-200">
+                        <span className="text-muted-foreground">·</span>
+                        <span className="truncate text-sm font-medium text-foreground/90">
                           {veh.model}
                         </span>
                       </div>
-                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      <p className="truncate text-xs text-muted-foreground">
                         {owner?.name || 'Cliente'} · {veh.color}
                       </p>
                     </div>
-                    <span className="shrink-0 text-xs font-bold text-sky-700 dark:text-sky-400">
+                    <span className="shrink-0 text-xs font-bold text-sky-700 dark:text-primary">
                       Ver / Lavar →
                     </span>
                   </button>
                 );
               })
             ) : (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-sky-300 bg-sky-50/70 px-3.5 py-3 dark:border-sky-800 dark:bg-sky-950/30">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-primary/45 bg-primary/10 px-3.5 py-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  <p className="text-sm font-semibold text-foreground">
                     Placa{' '}
-                    <span className="font-mono-num font-bold">
+                    <span className="font-kpi font-bold">
                       {formatPlateDisplay(normalizedQuery)}
                     </span>{' '}
                     não encontrada
                   </p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                  <p className="text-xs text-muted-foreground">
                     Cadastre cliente, carro e serviço em 3 passos rápidos.
                   </p>
                 </div>
@@ -532,7 +532,7 @@ export function HomeDashboard() {
                     setRegisterPlate(normalizedQuery);
                     setPlateInput('');
                   }}
-                  className="min-h-[44px] shrink-0 rounded-xl bg-sky-600 px-3.5 text-xs font-bold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950"
+                  className="btn-electric min-h-[44px] shrink-0 rounded-xl px-3.5 text-xs"
                 >
                   Cadastrar agora
                 </button>
@@ -551,52 +551,52 @@ export function HomeDashboard() {
       >
         {/* Faturamento do dia - visible only to Admin */}
         {isAdmin && (
-          <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-4 md:col-span-1 md:order-2 dark:border-slate-800 dark:bg-slate-900">
+          <div className="luxury-card col-span-2 rounded-2xl p-4 md:col-span-1 md:order-2">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
+              <span className="text-sm font-medium text-muted-foreground">
                 Faturamento do dia
               </span>
               <Wallet className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
             </div>
-            <p className="font-mono-num mt-1.5 text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+            <p className="font-kpi mt-1.5 text-3xl font-bold tracking-tight text-foreground">
               {formatCurrencyBRL(stats.todayRevenue)}
             </p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-xs text-muted-foreground">
               Entradas confirmadas hoje
             </p>
           </div>
         )}
 
         <div
-          className={`rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 ${
+          className={`luxury-card rounded-2xl p-4 ${
             isAdmin ? 'md:order-1' : ''
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
+            <span className="text-sm font-medium text-muted-foreground">
               Carros lavados hoje
             </span>
-            <CheckCircle2 className="h-5 w-5 text-sky-600 dark:text-sky-400" />
+            <CheckCircle2 className="h-5 w-5 text-sky-600 dark:text-primary" />
           </div>
-          <p className="font-mono-num mt-1.5 text-3xl font-bold text-slate-900 dark:text-white">
+          <p className="font-kpi mt-1.5 text-3xl font-bold text-foreground">
             {stats.washedTodayCount}
           </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-xs text-muted-foreground">
             Finalizados e pagos
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 md:order-3 dark:border-slate-800 dark:bg-slate-900">
+        <div className="luxury-card rounded-2xl p-4 md:order-3">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
+            <span className="text-sm font-medium text-muted-foreground">
               Carros no pátio
             </span>
-            <Car className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+            <Car className="h-5 w-5 text-amber-600 dark:text-accent" />
           </div>
-          <p className="font-mono-num mt-1.5 text-3xl font-bold text-slate-900 dark:text-white">
+          <p className="font-kpi mt-1.5 text-3xl font-bold text-foreground">
             {stats.inYardCount}
           </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-xs text-muted-foreground">
             Em andamento agora
           </p>
         </div>
@@ -605,15 +605,15 @@ export function HomeDashboard() {
       {/* Queue List Section */}
       <section aria-label="Carros do dia" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+          <h2 className="font-display text-lg font-bold text-foreground">
             Movimento de hoje
           </h2>
           <button
             type="button"
             onClick={() => setRegisterPlate('')}
-            className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+            className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-bold text-foreground transition-colors hover:border-primary/50 hover:bg-primary/10"
           >
-            <Plus className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+            <Plus className="h-4 w-4 text-sky-600 dark:text-primary" />
             <span>Novo Carro</span>
           </button>
         </div>
@@ -635,8 +635,8 @@ export function HomeDashboard() {
                 onClick={() => setFilter(tab)}
                 className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors ${
                   active
-                    ? 'border-slate-900 bg-slate-900 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                    ? 'border-primary bg-primary text-white dark:text-slate-950'
+                    : 'border-border bg-surface text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {tab} ({count})
@@ -647,12 +647,12 @@ export function HomeDashboard() {
 
         {/* Orders list */}
         {filteredOrders.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
-            <Car className="mx-auto h-9 w-9 text-slate-400" />
-            <p className="mt-2 text-base font-bold text-slate-800 dark:text-slate-100">
+          <div className="luxury-card rounded-2xl border-dashed p-8 text-center">
+            <Car className="mx-auto h-9 w-9 text-muted-foreground" />
+            <p className="mt-2 font-display text-base font-bold text-foreground">
               Nenhum carro nessa fila
             </p>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-sm text-muted-foreground">
               Busque uma placa acima ou cadastre o próximo cliente.
             </p>
           </div>
@@ -682,7 +682,7 @@ export function HomeDashboard() {
               return (
                 <article
                   key={order.id}
-                  className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                  className="luxury-card luxury-card-hover flex flex-col justify-between gap-3 rounded-2xl p-4"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3">
@@ -692,7 +692,7 @@ export function HomeDashboard() {
                         className="min-w-0 text-left transition-opacity hover:opacity-80"
                       >
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono-num rounded-lg border border-slate-300 bg-slate-100 px-2.5 py-1 text-sm font-bold tracking-wide text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+                          <span className="font-kpi rounded-lg border border-border bg-background/75 px-2.5 py-1 text-sm font-bold tracking-wide text-foreground">
                             {formatPlateDisplay(order.plate)}
                           </span>
                           <span
@@ -702,39 +702,39 @@ export function HomeDashboard() {
                             <span>{st.label}</span>
                           </span>
                         </div>
-                        <h3 className="mt-2 truncate text-base font-bold text-slate-900 dark:text-white">
+                        <h3 className="mt-2 truncate font-display text-base font-bold text-foreground">
                           {vehicle?.model || 'Veículo'}
                         </h3>
-                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        <p className="mt-0.5 text-xs text-muted-foreground">
                           {customer?.name || 'Cliente'} · {vehicle?.color || ''} · Chegou às {timeStr}
                         </p>
                       </button>
 
                       <div className="shrink-0 text-right">
-                        <p className="font-mono-num text-lg font-bold text-slate-900 dark:text-white">
+                        <p className="font-kpi text-lg font-bold text-foreground">
                           {formatCurrencyBRL(order.price)}
                         </p>
-                        <p className="text-xs font-medium text-sky-700 dark:text-sky-400">
+                        <p className="text-xs font-medium text-sky-700 dark:text-primary">
                           {order.serviceType}
                         </p>
                       </div>
                     </div>
 
                     {order.notes && (
-                      <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+                      <p className="mt-2 text-xs text-muted-foreground">
                         Obs: {order.notes}
                       </p>
                     )}
 
                     {/* Staff assignment row */}
-                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                      <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-                        <UserCheck className="h-3.5 w-3.5 text-slate-400" />
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2.5">
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <UserCheck className="h-3.5 w-3.5 text-muted-foreground" />
                         <span>Responsável:</span>
                       </div>
 
                       {order.status === 'Concluído' ? (
-                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        <span className="text-xs font-semibold text-foreground">
                           {responsibleName || 'Não informado'}
                           {order.paymentMethod ? ` · Pago no ${order.paymentMethod}` : ''}
                         </span>
@@ -751,7 +751,7 @@ export function HomeDashboard() {
                               m?.defaultCommissionPercent ?? 0
                             );
                           }}
-                          className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-800 focus:border-sky-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="luxury-input min-h-[36px] rounded-lg px-2.5 text-xs font-semibold"
                         >
                           <option value="">Escolher lavador</option>
                           {state.staff.map((m) => (
@@ -768,7 +768,7 @@ export function HomeDashboard() {
 
                     {/* Admin-only discreet audit trail */}
                     {isAdmin && (order.createdByName || order.completedByName) && (
-                      <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
+                      <p className="mt-2 text-[11px] text-muted-foreground/80">
                         {order.createdByName
                           ? `Lançado por: ${order.createdByName.split(' ')[0]} às ${timeStr}`
                           : ''}
@@ -792,7 +792,7 @@ export function HomeDashboard() {
                         <button
                           type="button"
                           onClick={() => advanceOrderStatus(order.id, 'Lavando')}
-                          className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-3 text-sm font-bold text-white transition-colors hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950"
+                          className="btn-electric flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-sm"
                         >
                           <Droplets className="h-4 w-4" />
                           <span>Iniciar Lavagem</span>
@@ -803,7 +803,7 @@ export function HomeDashboard() {
                         <button
                           type="button"
                           onClick={() => advanceOrderStatus(order.id, 'Pronto')}
-                          className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400"
+                          className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-3 text-sm font-bold text-slate-950 transition-all hover:brightness-110"
                         >
                           <Sparkles className="h-4 w-4" />
                           <span>Marcar Pronto</span>
@@ -814,10 +814,10 @@ export function HomeDashboard() {
                         <button
                           type="button"
                           onClick={() => setOrderToComplete(order)}
-                          className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-3.5 text-sm font-bold transition-colors ${
+                          className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl px-3.5 text-sm font-bold transition-all ${
                             order.status === 'Pronto'
-                              ? 'flex-1 bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950'
-                              : 'border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                              ? 'btn-luxury-primary flex-1'
+                              : 'border border-emerald-500/45 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
                           }`}
                         >
                           <CheckCircle2 className="h-4 w-4" />
@@ -829,7 +829,7 @@ export function HomeDashboard() {
                         </button>
                       ) : (
                         order.status === 'Pronto' && (
-                          <div className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+                          <div className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                             <CheckCircle2 className="h-4 w-4" />
                             <span>Pronto · Aguardando recebimento no caixa</span>
                           </div>

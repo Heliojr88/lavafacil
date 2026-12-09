@@ -520,13 +520,13 @@ export function RelatoriosView() {
   return (
     <div className="space-y-4">
       {/* Controls & Filters (hidden on PDF print) */}
-      <div className="no-print space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+      <div className="no-print luxury-card space-y-3 rounded-2xl p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+            <h2 className="font-display text-xl font-bold tracking-tight text-foreground">
               Relatórios Gerenciais
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-muted-foreground">
               Pronto para exportar em PDF com o cabeçalho oficial da sua empresa
             </p>
           </div>
@@ -535,7 +535,7 @@ export function RelatoriosView() {
             <button
               type="button"
               onClick={handleCopyWhatsApp}
-              className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+              className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-border bg-background/60 px-3.5 text-xs font-bold text-foreground transition-colors hover:border-primary/40 whitespace-nowrap"
             >
               <Copy className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               <span>Copiar para WhatsApp</span>
@@ -545,7 +545,7 @@ export function RelatoriosView() {
               type="button"
               disabled={isGeneratingPdf}
               onClick={handleGeneratePdf}
-              className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-sky-600 px-4 text-xs font-bold text-white transition-colors hover:bg-sky-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-75 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+              className="btn-luxury-primary flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 text-xs disabled:cursor-not-allowed disabled:opacity-75 whitespace-nowrap"
             >
               {isGeneratingPdf ? (
                 <>
@@ -563,7 +563,7 @@ export function RelatoriosView() {
         </div>
 
         {/* Period Presets */}
-        <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+        <div className="space-y-2 border-t border-border pt-3">
           <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
             {(
               [
@@ -582,10 +582,10 @@ export function RelatoriosView() {
                     ? setPreset('personalizado')
                     : handleSelectPreset(opt.id)
                 }
-                className={`min-h-[38px] shrink-0 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                className={`min-h-[38px] shrink-0 rounded-xl border px-3 text-xs font-bold transition-colors whitespace-nowrap ${
                   preset === opt.id
-                    ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'border-primary bg-primary text-white dark:text-slate-950'
+                    : 'border-border bg-background/60 text-muted-foreground hover:border-primary/40 hover:text-foreground'
                 }`}
               >
                 {opt.label}
@@ -595,7 +595,7 @@ export function RelatoriosView() {
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                 Data inicial
               </label>
               <input
@@ -605,12 +605,12 @@ export function RelatoriosView() {
                   setPreset('personalizado');
                   setStartDate(e.target.value);
                 }}
-                className="font-mono-num min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input font-kpi min-h-[40px] w-full rounded-xl px-3 text-xs font-semibold"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                 Data final
               </label>
               <input
@@ -620,18 +620,18 @@ export function RelatoriosView() {
                   setPreset('personalizado');
                   setEndDate(e.target.value);
                 }}
-                className="font-mono-num min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input font-kpi min-h-[40px] w-full rounded-xl px-3 text-xs font-semibold"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                 Relatório exibido
               </label>
               <select
                 value={scope}
                 onChange={(e) => setScope(e.target.value as ReportScope)}
-                className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input min-h-[40px] w-full rounded-xl px-3 text-xs font-semibold"
               >
                 <option value="completo">Completo (Todos os 6 blocos)</option>
                 <option value="financeiro">1. Resumo Financeiro</option>
@@ -647,7 +647,7 @@ export function RelatoriosView() {
       </div>
 
       {/* Printable A4 Report Document */}
-      <article className="print-report-sheet space-y-5 rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-xs">
+      <article className="print-report-sheet space-y-5 rounded-2xl border border-border bg-white p-5 text-slate-900 shadow-xl">
         {/* Institutional Header pulled automatically from shopSettings */}
         <header className="border-b-2 border-slate-900 pb-4">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">

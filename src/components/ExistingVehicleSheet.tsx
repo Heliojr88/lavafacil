@@ -141,22 +141,22 @@ export function ExistingVehicleSheet({
     >
       <div className="space-y-4">
         {/* Owner & Vehicle summary */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/70">
+        <div className="rounded-xl border border-border bg-background/60 p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                <User className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                <User className="h-4 w-4 text-sky-600 dark:text-primary" />
                 <span>{customer?.name || 'Cliente cadastrado'}</span>
               </div>
               {customer?.phone && (
-                <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-                  <Phone className="h-3.5 w-3.5 text-slate-400" />
-                  <span className="font-mono-num">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Phone className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span className="font-kpi">
                     {formatPhoneDisplay(customer.phone)}
                   </span>
                 </div>
               )}
-              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Car className="h-3.5 w-3.5" />
                 <span>
                   {vehicle.model} · {vehicle.color}
@@ -168,13 +168,13 @@ export function ExistingVehicleSheet({
 
         {/* Active wash notice OR 1-click start */}
         {activeOrder ? (
-          <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/40">
-            <p className="text-sm font-bold text-amber-900 dark:text-amber-200">
+          <div className="rounded-xl border border-accent/40 bg-accent/12 p-4">
+            <p className="text-sm font-bold text-amber-900 dark:text-accent">
               Este carro já está no pátio agora ({activeOrder.status})
             </p>
-            <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">
+            <p className="mt-1 text-sm text-foreground/90">
               {activeOrder.serviceType} ·{' '}
-              <span className="font-mono-num font-bold">
+              <span className="font-kpi font-bold">
                 {formatCurrencyBRL(activeOrder.price)}
               </span>
             </p>
@@ -185,13 +185,13 @@ export function ExistingVehicleSheet({
                   onClose();
                   onOpenComplete(activeOrder.id);
                 }}
-                className="mt-3 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950"
+                className="btn-luxury-primary mt-3 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm"
               >
                 <Check className="h-4 w-4" />
                 <span>Concluir e Receber Agora</span>
               </button>
             ) : (
-              <p className="mt-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
+              <p className="mt-2 text-xs font-semibold text-amber-800 dark:text-accent">
                 Acompanhe e atualize o andamento direto na fila do pátio.
               </p>
             )}
@@ -201,7 +201,7 @@ export function ExistingVehicleSheet({
             <button
               type="button"
               onClick={handleQuickOneClickStart}
-              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-base font-bold text-white transition-colors hover:bg-sky-700 active:scale-[0.99] dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+              className="btn-electric flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl px-4 text-base"
             >
               <Play className="h-5 w-5" />
               <span>
@@ -213,7 +213,7 @@ export function ExistingVehicleSheet({
             <button
               type="button"
               onClick={() => setShowCustomForm(true)}
-              className="flex min-h-[46px] w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="flex min-h-[46px] w-full items-center justify-center rounded-xl border border-border bg-background/60 px-4 text-sm font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-surface"
             >
               Escolher outro serviço, valor ou lavador
             </button>
@@ -222,10 +222,10 @@ export function ExistingVehicleSheet({
           <form onSubmit={handleCustomStart} className="space-y-4">
             <div>
               <div className="mb-1.5 flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <label className="text-xs font-semibold text-muted-foreground">
                   Serviços (pode marcar mais de um)
                 </label>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="text-[11px] text-muted-foreground">
                   {selectedServices.length} selecionado{selectedServices.length === 1 ? '' : 's'}
                 </span>
               </div>
@@ -239,8 +239,8 @@ export function ExistingVehicleSheet({
                       onClick={() => handleToggleService(item.id)}
                       className={`flex min-h-[68px] flex-col items-start justify-between rounded-xl border p-2.5 text-left transition-colors ${
                         selected
-                          ? 'border-sky-600 bg-sky-50 text-sky-950 dark:border-sky-400 dark:bg-sky-950/60 dark:text-white'
-                          : 'border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
+                          ? 'border-primary bg-primary/15 text-foreground'
+                          : 'border-border bg-background/60 text-foreground hover:border-primary/40'
                       }`}
                     >
                       <div className="flex w-full items-start justify-between gap-1.5">
@@ -248,14 +248,14 @@ export function ExistingVehicleSheet({
                         <span
                           className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                             selected
-                              ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-400 dark:bg-sky-400 dark:text-slate-950'
-                              : 'border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900'
+                              ? 'border-primary bg-primary text-white dark:text-slate-950'
+                              : 'border-border bg-surface'
                           }`}
                         >
                           {selected && <Check className="h-3 w-3" />}
                         </span>
                       </div>
-                      <span className="font-mono-num text-xs font-bold text-sky-700 dark:text-sky-300">
+                      <span className="font-kpi text-xs font-bold text-sky-700 dark:text-primary">
                         {formatCurrencyBRL(item.defaultPrice)}
                       </span>
                     </button>
@@ -266,7 +266,7 @@ export function ExistingVehicleSheet({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                   Valor cobrado (R$)
                 </label>
                 <input
@@ -274,18 +274,18 @@ export function ExistingVehicleSheet({
                   min={0}
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
-                  className="font-mono-num w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="luxury-input font-kpi w-full min-h-[46px] rounded-xl px-3 text-base font-bold"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                   Lavador
                 </label>
                 <select
                   value={staffId}
                   onChange={(e) => setStaffId(e.target.value)}
-                  className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-2.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="luxury-input w-full min-h-[46px] rounded-xl px-2.5 text-sm"
                 >
                   <option value="">Definir depois</option>
                   {state.staff.map((m) => (
@@ -305,20 +305,20 @@ export function ExistingVehicleSheet({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Observação opcional..."
-              className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="luxury-input w-full min-h-[44px] rounded-xl px-3.5 text-sm"
             />
 
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setShowCustomForm(false)}
-                className="min-h-[48px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                className="min-h-[48px] rounded-xl border border-border bg-background/60 px-4 text-sm font-semibold text-foreground hover:bg-surface"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950"
+                className="btn-electric flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm"
               >
                 <Check className="h-4 w-4" />
                 <span>Iniciar Serviço</span>
@@ -329,11 +329,11 @@ export function ExistingVehicleSheet({
 
         {/* History list */}
         <div>
-          <h3 className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <h3 className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
             <Clock className="h-3.5 w-3.5" />
             <span>Histórico de lavagens ({orders.length})</span>
           </h3>
-          <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+          <div className="divide-y divide-border rounded-xl border border-border bg-background/50">
             {orders.slice(0, 5).map((ord) => {
               const dt = new Date(ord.createdAt);
               const dateText = dt.toLocaleDateString('pt-BR', {
@@ -350,16 +350,16 @@ export function ExistingVehicleSheet({
                   className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
                 >
                   <div className="min-w-0">
-                    <p className="font-semibold text-slate-800 dark:text-slate-100">
+                    <p className="font-semibold text-foreground">
                       {ord.serviceType}
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-muted-foreground">
                       {dateText} · {ord.status}
                       {ord.paymentMethod ? ` · ${ord.paymentMethod}` : ''}
                       {staffName ? ` · ${staffName}` : ''}
                     </p>
                   </div>
-                  <span className="font-mono-num shrink-0 font-bold text-slate-900 dark:text-white">
+                  <span className="font-kpi shrink-0 font-bold text-foreground">
                     {formatCurrencyBRL(ord.price)}
                   </span>
                 </div>

@@ -159,10 +159,10 @@ export function EquipeView() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+          <h2 className="font-display text-xl font-bold tracking-tight text-foreground">
             Equipe do Lava-Jato
           </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-muted-foreground">
             {isAdmin
               ? 'Gerencie funções, acessos ao sistema e comissões'
               : 'Quem está trabalhando hoje no pátio'}
@@ -173,7 +173,7 @@ export function EquipeView() {
           <button
             type="button"
             onClick={openCreateSheet}
-            className="flex min-h-[46px] items-center gap-1.5 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+            className="btn-electric flex min-h-[46px] items-center gap-1.5 rounded-xl px-4 text-sm whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             <span>Novo Funcionário</span>
@@ -207,29 +207,29 @@ export function EquipeView() {
           return (
             <article
               key={member.id}
-              className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+              className="luxury-card luxury-card-hover flex flex-col justify-between gap-3 rounded-2xl p-4"
             >
               <div>
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-background/70 text-foreground">
                       <User className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="truncate text-base font-bold text-slate-900 dark:text-white">
+                      <h3 className="truncate text-base font-bold text-foreground">
                         {member.name}
                       </h3>
-                      <p className="text-xs font-medium text-sky-700 dark:text-sky-400">
+                      <p className="text-xs font-medium text-sky-700 dark:text-primary">
                         {member.role}
                         {isAdmin ? ` · @${member.username}` : ''}
                       </p>
                       <span
-                        className={`mt-1 inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                        className={`mt-1 inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold ${
                           member.perfil === 'caixa'
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                            ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
                             : member.perfil === 'admin'
-                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
-                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                            ? 'border-accent/40 bg-accent/15 text-amber-800 dark:text-accent'
+                            : 'border-border bg-background/60 text-muted-foreground'
                         }`}
                       >
                         {member.perfil === 'caixa'
@@ -247,8 +247,8 @@ export function EquipeView() {
                       onClick={() => toggleStaffStatus(member.id)}
                       className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
                         isActive
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                          : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+                          : 'border-border bg-background/60 text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       {isActive ? (
@@ -262,8 +262,8 @@ export function EquipeView() {
                     <span
                       className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold ${
                         isActive
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                          : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                          : 'border-border bg-background/60 text-muted-foreground'
                       }`}
                     >
                       {isActive ? (
@@ -276,18 +276,18 @@ export function EquipeView() {
                   )}
                 </div>
 
-                <div className="mt-3 space-y-1.5 text-sm text-slate-600 dark:text-slate-300">
+                <div className="mt-3 space-y-1.5 text-sm text-foreground">
                   <div className="flex items-center gap-2">
-                    <Phone className="h-3.5 w-3.5 text-slate-400" />
-                    <span className="font-mono-num">
+                    <Phone className="h-3.5 w-3.5 text-muted-foreground" />
+                    <span className="font-kpi">
                       {formatPhoneDisplay(member.phone)}
                     </span>
                   </div>
                   {isAdmin && (
-                    <div className="space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    <div className="space-y-0.5 text-xs text-muted-foreground">
                       <p>
                         Comissão:{' '}
-                        <strong className="font-mono-num text-slate-800 dark:text-slate-200">
+                        <strong className="font-kpi text-foreground">
                           {member.defaultCommissionPercent > 0
                             ? `${member.defaultCommissionPercent}% por serviço`
                             : '0% (diária fixa)'}
@@ -295,7 +295,7 @@ export function EquipeView() {
                       </p>
                       <p>
                         Combinado:{' '}
-                        <strong className="text-slate-700 dark:text-slate-200">
+                        <strong className="text-foreground">
                           {member.paymentNote}
                         </strong>
                       </p>
@@ -306,32 +306,32 @@ export function EquipeView() {
 
               {/* Metrics row */}
               <div
-                className={`grid gap-2 border-t border-slate-100 pt-3 text-center dark:border-slate-800 ${
+                className={`grid gap-2 border-t border-border pt-3 text-center ${
                   isAdmin ? 'grid-cols-3' : 'grid-cols-2'
                 }`}
               >
                 <div>
-                  <p className="font-mono-num text-base font-bold text-slate-900 dark:text-white">
+                  <p className="font-kpi text-base font-bold text-foreground">
                     {activeCount}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] text-muted-foreground">
                     No pátio
                   </p>
                 </div>
                 <div>
-                  <p className="font-mono-num text-base font-bold text-slate-900 dark:text-white">
+                  <p className="font-kpi text-base font-bold text-foreground">
                     {completedCount}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] text-muted-foreground">
                     Concluídos
                   </p>
                 </div>
                 {isAdmin && (
                   <div>
-                    <p className="font-mono-num text-base font-bold text-emerald-700 dark:text-emerald-400">
+                    <p className="font-kpi text-base font-bold text-emerald-700 dark:text-emerald-400">
                       {formatCurrencyBRL(totalCommission)}
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <p className="text-[11px] text-muted-foreground">
                       Comissões
                     </p>
                   </div>
@@ -340,14 +340,14 @@ export function EquipeView() {
 
               {/* Admin-only controls: Access toggle, Edit, Delete */}
               {isAdmin && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
                   <button
                     type="button"
                     onClick={() => toggleStaffAccess(member.id)}
                     className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
                       member.accessEnabled
-                        ? 'border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300'
-                        : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300'
+                        ? 'border-primary/35 bg-primary/12 text-sky-800 hover:bg-primary/20 dark:text-primary'
+                        : 'border-rose-500/35 bg-rose-500/12 text-rose-700 hover:bg-rose-500/20 dark:text-rose-300'
                     }`}
                   >
                     {member.accessEnabled ? (
@@ -378,7 +378,7 @@ export function EquipeView() {
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(null)}
-                        className="min-h-[38px] rounded-xl border border-slate-300 px-2.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                        className="min-h-[38px] rounded-xl border border-border px-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
                       >
                         Cancelar
                       </button>
@@ -388,7 +388,7 @@ export function EquipeView() {
                       <button
                         type="button"
                         onClick={() => openEditSheet(member)}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-border bg-background/60 px-3 text-xs font-bold text-foreground hover:border-primary/40"
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                         <span>Editar</span>
@@ -406,7 +406,7 @@ export function EquipeView() {
                           setConfirmDeleteId(member.id);
                         }}
                         aria-label={`Excluir ${member.name}`}
-                        className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                        className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-rose-500/35 bg-rose-500/12 text-rose-700 hover:bg-rose-500/20 dark:text-rose-300"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -433,13 +433,13 @@ export function EquipeView() {
         >
           <form onSubmit={handleSaveStaff} className="space-y-4">
             {formError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/12 px-3.5 py-2.5 text-sm font-medium text-rose-700 dark:text-rose-200">
                 {formError}
               </div>
             )}
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Nome completo *
               </label>
               <input
@@ -449,12 +449,12 @@ export function EquipeView() {
                 value={name}
                 onChange={(e) => handleNameChange(e.target.value)}
                 placeholder="Ex: Marcos Vinícius"
-                className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input w-full min-h-[48px] rounded-xl px-4 text-base"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Função operacional
               </label>
               <div className="grid grid-cols-3 gap-2">
@@ -473,8 +473,8 @@ export function EquipeView() {
                     }}
                     className={`min-h-[46px] rounded-xl border px-2 text-xs font-bold transition-colors ${
                       role === r
-                        ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
-                        : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                        ? 'border-primary bg-primary text-white dark:text-slate-950'
+                        : 'border-border bg-background/60 text-foreground hover:border-primary/40'
                     }`}
                   >
                     {r}
@@ -484,7 +484,7 @@ export function EquipeView() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Perfil de acesso no sistema *
               </label>
               <div className="grid grid-cols-3 gap-2">
@@ -513,8 +513,8 @@ export function EquipeView() {
                     onClick={() => setPerfil(opt.id)}
                     className={`flex min-h-[54px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition-colors ${
                       perfil === opt.id
-                        ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-slate-950'
-                        : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                        ? 'border-emerald-500 bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950'
+                        : 'border-border bg-background/60 text-foreground hover:border-primary/40'
                     }`}
                   >
                     <span className="text-xs font-bold">{opt.label}</span>
@@ -522,7 +522,7 @@ export function EquipeView() {
                       className={`text-[10px] ${
                         perfil === opt.id
                           ? 'text-emerald-100 dark:text-slate-900'
-                          : 'text-slate-400 dark:text-slate-400'
+                          : 'text-muted-foreground'
                       }`}
                     >
                       {opt.hint}
@@ -534,7 +534,7 @@ export function EquipeView() {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                <label className="mb-1.5 block text-sm font-semibold text-foreground">
                   Telefone *
                 </label>
                 <input
@@ -543,12 +543,12 @@ export function EquipeView() {
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="(11) 99999-0000"
-                  className="font-mono-num w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="luxury-input font-kpi w-full min-h-[46px] rounded-xl px-3.5 text-sm"
                 />
               </div>
 
               <div>
-                <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                <label className="mb-1.5 block text-sm font-semibold text-foreground">
                   Comissão (%)
                 </label>
                 <input
@@ -558,16 +558,16 @@ export function EquipeView() {
                   value={commissionPct}
                   onChange={(e) => setCommissionPct(e.target.value)}
                   placeholder="Ex: 30 ou 0"
-                  className="font-mono-num w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3.5 text-base font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="luxury-input font-kpi w-full min-h-[46px] rounded-xl px-3.5 text-base font-bold"
                 />
-                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="mt-1 text-[11px] text-muted-foreground">
                   Use 0% se for diária fixa.
                 </p>
               </div>
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Observação de diária ou pagamento
               </label>
               <input
@@ -575,23 +575,23 @@ export function EquipeView() {
                 value={paymentNote}
                 onChange={(e) => setPaymentNote(e.target.value)}
                 placeholder="Ex: Diária R$ 90 + 15% por carro"
-                className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-4 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input w-full min-h-[46px] rounded-xl px-4 text-sm"
               />
             </div>
 
             {/* System Access Credentials */}
-            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/70">
+            <div className="space-y-3 rounded-xl border border-border bg-background/60 p-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
-                  <KeyRound className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                <span className="flex items-center gap-1.5 text-sm font-bold text-foreground">
+                  <KeyRound className="h-4 w-4 text-sky-700 dark:text-primary" />
                   <span>Acesso ao Sistema</span>
                 </span>
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-foreground">
                   <input
                     type="checkbox"
                     checked={accessEnabled}
                     onChange={(e) => setAccessEnabled(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-sky-600"
+                    className="h-4 w-4 rounded border-border accent-primary"
                   />
                   <span>Acesso liberado</span>
                 </label>
@@ -599,7 +599,7 @@ export function EquipeView() {
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                     Usuário de acesso *
                   </label>
                   <input
@@ -611,9 +611,9 @@ export function EquipeView() {
                       setUsername(normalizeUsername(e.target.value))
                     }
                     placeholder="Ex: marcos"
-                    className="font-mono-num w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-600 dark:bg-slate-900 dark:text-white dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
+                    className="luxury-input font-kpi w-full min-h-[44px] rounded-xl px-3 text-sm font-semibold disabled:opacity-60"
                   />
-                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="mt-1 text-[11px] text-muted-foreground">
                     {editingMember
                       ? 'Login vinculado à conta Firebase Auth.'
                       : 'Login simples (sem precisar digitar e-mail).'}
@@ -622,7 +622,7 @@ export function EquipeView() {
 
                 {!editingMember ? (
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                       Senha inicial *
                     </label>
                     <input
@@ -632,18 +632,18 @@ export function EquipeView() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Mínimo 6 caracteres"
-                      className="font-mono-num w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+                      className="luxury-input font-kpi w-full min-h-[44px] rounded-xl px-3 text-sm font-semibold"
                     />
                   </div>
                 ) : (
-                  <div className="flex items-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
+                  <div className="flex items-center rounded-xl border border-border bg-surface px-3 py-2 text-[11px] text-muted-foreground">
                     O funcionário altera a própria senha em Meu Perfil &gt; Senha.
                   </div>
                 )}
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                   E-mail de contato (opcional)
                 </label>
                 <input
@@ -651,7 +651,7 @@ export function EquipeView() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="funcionario@lavafacil.app"
-                  className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+                  className="luxury-input w-full min-h-[42px] rounded-xl px-3 text-sm"
                 />
               </div>
             </div>
@@ -659,7 +659,7 @@ export function EquipeView() {
             <button
               type="submit"
               disabled={isSaving}
-              className="flex min-h-[52px] w-full items-center justify-center rounded-xl bg-sky-600 px-5 text-base font-bold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-sky-500 dark:text-slate-950"
+              className="btn-electric flex min-h-[52px] w-full items-center justify-center rounded-xl px-5 text-base disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isSaving
                 ? 'Criando acesso...'

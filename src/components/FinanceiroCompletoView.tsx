@@ -396,7 +396,7 @@ export function FinanceiroCompletoView() {
   return (
     <div className="space-y-5">
       {/* Period selector */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-white p-1.5 sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-900">
+      <div className="luxury-card grid grid-cols-2 gap-1.5 rounded-xl p-1.5 sm:grid-cols-4">
         {periodOptions.map((opt) => {
           const active = period === opt.id;
           return (
@@ -406,8 +406,8 @@ export function FinanceiroCompletoView() {
               onClick={() => setPeriod(opt.id)}
               className={`min-h-[42px] rounded-lg px-2 text-xs font-bold leading-tight transition-colors ${
                 active
-                  ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
-                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                  ? 'bg-primary text-white shadow-sm dark:text-slate-950'
+                  : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
               }`}
             >
               {opt.label}
@@ -419,33 +419,33 @@ export function FinanceiroCompletoView() {
       {/* Main summary cards */}
       <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
         {/* Faturamento Bruto */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="luxury-card luxury-card-hover rounded-2xl p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Faturamento Bruto ({periodHeadline[period]})
             </span>
-            <TrendingUp className="h-5 w-5 text-sky-600 dark:text-sky-400" />
+            <TrendingUp className="h-5 w-5 text-sky-700 dark:text-primary" />
           </div>
-          <p className="font-mono-num mt-1.5 text-2xl font-bold text-slate-900 dark:text-white">
+          <p className="font-kpi mt-1.5 text-2xl font-bold text-foreground">
             {formatCurrencyBRL(summary.faturamentoBruto)}
           </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-xs text-muted-foreground">
             Total cobrado dos clientes
           </p>
         </div>
 
         {/* Taxas de Maquininha */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="luxury-card luxury-card-hover rounded-2xl p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Taxas de Maquininha
             </span>
             <Percent className="h-5 w-5 text-rose-600 dark:text-rose-400" />
           </div>
-          <p className="font-mono-num mt-1.5 text-2xl font-bold text-rose-700 dark:text-rose-400">
+          <p className="font-kpi mt-1.5 text-2xl font-bold text-rose-600 dark:text-rose-400">
             - {formatCurrencyBRL(summary.taxasMaquininha)}
           </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-xs text-muted-foreground">
             {summary.feeSalesCount}{' '}
             {summary.feeSalesCount === 1
               ? 'recebimento com taxa'
@@ -454,15 +454,15 @@ export function FinanceiroCompletoView() {
         </div>
 
         {/* Lucro Líquido Real */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="luxury-card luxury-card-hover rounded-2xl p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Lucro Líquido Real (No bolso)
             </span>
             <Wallet className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
           </div>
           <p
-            className={`font-mono-num mt-1.5 text-2xl font-bold ${
+            className={`font-kpi mt-1.5 text-2xl font-bold ${
               summary.lucroLiquidoReal >= 0
                 ? 'text-emerald-700 dark:text-emerald-400'
                 : 'text-rose-600 dark:text-rose-400'
@@ -470,7 +470,7 @@ export function FinanceiroCompletoView() {
           >
             {formatCurrencyBRL(summary.lucroLiquidoReal)}
           </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-xs text-muted-foreground">
             Líquido {formatCurrencyBRL(summary.totalRecebidoLiquido)} − Despesas{' '}
             {formatCurrencyBRL(summary.totalDespesas)}
           </p>
@@ -478,24 +478,24 @@ export function FinanceiroCompletoView() {
       </div>
 
       {/* Gastos com Estoque e Produtos */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+      <section className="luxury-card luxury-card-hover rounded-2xl p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <Package className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              <Package className="h-4 w-4 text-amber-700 dark:text-accent" />
+              <h3 className="font-display text-sm font-bold text-foreground">
                 Gastos com Estoque e Produtos
               </h3>
             </div>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Reposições da aba Estoque e compras de materiais {periodHeadline[period]}
             </p>
           </div>
           <div className="text-right">
-            <p className="font-mono-num text-xl font-bold text-rose-700 dark:text-rose-400">
+            <p className="font-kpi text-xl font-bold text-rose-600 dark:text-rose-400">
               {formatCurrencyBRL(summary.gastosEstoque)}
             </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] text-muted-foreground">
               {summary.productExpensesCount}{' '}
               {summary.productExpensesCount === 1 ? 'compra' : 'compras'}
             </p>
@@ -505,17 +505,17 @@ export function FinanceiroCompletoView() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {/* Comissões da Equipe */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+        <section className="luxury-card rounded-2xl p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-3">
           <div>
             <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              <Users className="h-4 w-4 text-sky-700 dark:text-primary" />
+              <h3 className="font-display text-sm font-bold text-foreground">
                 Comissões da Equipe ({periodHeadline[period]})
               </h3>
             </div>
             {staffCommissions.list.length > 0 && (
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+              <p className="mt-1 text-xs text-muted-foreground">
                 {staffCommissions.list
                   .map(
                     (s) =>
@@ -526,11 +526,11 @@ export function FinanceiroCompletoView() {
             )}
           </div>
           <div className="text-right">
-            <p className="font-mono-num text-lg font-bold text-slate-900 dark:text-white">
+            <p className="font-kpi text-lg font-bold text-foreground">
               {formatCurrencyBRL(staffCommissions.totalFromOrders)}
             </p>
             {staffCommissions.totalPending > 0 && (
-              <p className="font-mono-num text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+              <p className="font-kpi text-[11px] font-semibold text-amber-700 dark:text-accent">
                 A pagar: {formatCurrencyBRL(staffCommissions.totalPending)}
               </p>
             )}
@@ -538,11 +538,11 @@ export function FinanceiroCompletoView() {
         </div>
 
         {staffCommissions.list.length === 0 ? (
-          <p className="pt-3 text-xs text-slate-500 dark:text-slate-400">
+          <p className="pt-3 text-xs text-muted-foreground">
             Nenhuma comissão gerada neste período.
           </p>
         ) : (
-          <div className="divide-y divide-slate-100 pt-1 dark:divide-slate-800">
+          <div className="divide-y divide-border pt-1">
             {staffCommissions.list.map((item) => {
               const hasPending = item.pendingOrderIds.length > 0;
               return (
@@ -551,13 +551,13 @@ export function FinanceiroCompletoView() {
                   className="flex flex-wrap items-center justify-between gap-3 py-3"
                 >
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-slate-900 dark:text-white">
+                    <p className="text-sm font-bold text-foreground">
                       {item.name}
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-muted-foreground">
                       {item.servicesCount}{' '}
                       {item.servicesCount === 1 ? 'serviço' : 'serviços'} · Total{' '}
-                      <strong className="font-mono-num text-slate-700 dark:text-slate-200">
+                      <strong className="font-kpi text-foreground">
                         {formatCurrencyBRL(item.total)}
                       </strong>
                       {hasPending && item.paidAmount > 0
@@ -568,7 +568,7 @@ export function FinanceiroCompletoView() {
 
                   {hasPending ? (
                     <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1 text-xs font-bold text-amber-800 dark:text-accent">
                         <Clock className="h-3.5 w-3.5" />
                         <span>A pagar ({formatCurrencyBRL(item.pendingAmount)})</span>
                       </span>
@@ -580,13 +580,13 @@ export function FinanceiroCompletoView() {
                             item.pendingOrderIds
                           )
                         }
-                        className="min-h-[38px] rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white transition-colors hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                        className="min-h-[38px] rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white transition-colors hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 whitespace-nowrap"
                       >
                         Marcar como pago
                       </button>
                     </div>
                   ) : (
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       <span>Pago</span>
                     </span>
@@ -599,12 +599,12 @@ export function FinanceiroCompletoView() {
       </section>
 
       {/* Detalhamento por Forma de Pagamento */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+      <section className="luxury-card rounded-2xl p-4">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          <h3 className="font-display text-sm font-bold text-foreground">
             Detalhamento por Forma de Pagamento ({periodHeadline[period]})
           </h3>
-          <span className="font-mono-num text-xs font-bold text-slate-500 dark:text-slate-400">
+          <span className="font-kpi text-xs font-bold text-muted-foreground">
             Líquido: {formatCurrencyBRL(paymentBreakdown.totalNetAll)}
           </span>
         </div>
@@ -619,23 +619,23 @@ export function FinanceiroCompletoView() {
             return (
               <div key={item.key} className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
-                    <Icon className="h-3.5 w-3.5 text-slate-400" />
+                  <span className="flex items-center gap-1.5 font-semibold text-foreground">
+                    <Icon className="h-3.5 w-3.5 text-muted-foreground" />
                     <span>{item.label}</span>
                   </span>
-                  <span className="font-mono-num font-bold text-slate-900 dark:text-white">
+                  <span className="font-kpi font-bold text-foreground">
                     {formatCurrencyBRL(item.net)}{' '}
-                    <span className="font-normal text-slate-400">({pct}%)</span>
+                    <span className="font-normal text-muted-foreground">({pct}%)</span>
                   </span>
                 </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-background/80">
                   <div
                     className={`h-full rounded-full transition-all ${item.barColor}`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>
                 {item.fee > 0 && (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] text-muted-foreground">
                     Bruto: {formatCurrencyBRL(item.gross)} · Taxa:{' '}
                     <span className="text-rose-600 dark:text-rose-400">
                       -{formatCurrencyBRL(item.fee)}
@@ -650,37 +650,37 @@ export function FinanceiroCompletoView() {
       </div>
 
       {/* Previsão de Recebimentos (Mês a Mês) — valores líquidos após taxa */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+      <section className="luxury-card rounded-2xl p-4">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-border pb-3">
           <div>
             <div className="flex items-center gap-2">
-              <CalendarRange className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              <CalendarRange className="h-4 w-4 text-sky-700 dark:text-primary" />
+              <h3 className="font-display text-sm font-bold text-foreground">
                 Previsão de Recebimentos (Mês a Mês)
               </h3>
             </div>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Valores líquidos reais na conta (já descontando as taxas da maquininha)
             </p>
           </div>
           <div className="text-right">
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] font-medium text-muted-foreground">
               Parcelas líquidas a cair
             </p>
-            <p className="font-mono-num text-sm font-bold text-sky-700 dark:text-sky-400">
+            <p className="font-kpi text-sm font-bold text-sky-700 dark:text-primary">
               {formatCurrencyBRL(monthlyForecast.totalFutureCard)}
             </p>
           </div>
         </div>
 
         {/* Legend */}
-        <div className="mb-3 flex flex-wrap items-center gap-4 text-xs font-medium text-slate-600 dark:text-slate-300">
+        <div className="mb-3 flex flex-wrap items-center gap-4 text-xs font-medium text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500 dark:bg-emerald-400" />
             <span>À vista (Pix / Dinheiro / Débito)</span>
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-sky-500 dark:bg-sky-400" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-sky-500 dark:bg-primary" />
             <span>Parcelas líquidas do cartão</span>
           </span>
         </div>
@@ -701,32 +701,32 @@ export function FinanceiroCompletoView() {
                 key={m.key}
                 className={`rounded-xl border p-3 ${
                   idx === 0
-                    ? 'border-sky-200 bg-sky-50/60 dark:border-sky-900 dark:bg-sky-950/20'
-                    : 'border-slate-100 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-800/30'
+                    ? 'border-primary/40 bg-primary/10'
+                    : 'border-border bg-background/50'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono-num text-sm font-bold text-slate-900 dark:text-white">
+                    <span className="font-kpi text-sm font-bold text-foreground">
                       {m.monthLabel}
                     </span>
                     <span
                       className={`text-xs font-semibold ${
                         idx === 0
-                          ? 'text-sky-700 dark:text-sky-300'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'text-sky-700 dark:text-primary'
+                          : 'text-muted-foreground'
                       }`}
                     >
                       · {m.relativeLabel}
                     </span>
                   </div>
-                  <span className="font-mono-num text-sm font-bold text-slate-900 dark:text-white">
+                  <span className="font-kpi text-sm font-bold text-foreground">
                     {formatCurrencyBRL(m.total)}
                   </span>
                 </div>
 
                 {/* Stacked bar */}
-                <div className="mt-2 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                <div className="mt-2 flex h-2.5 w-full overflow-hidden rounded-full bg-background/80">
                   {aVistaPct > 0 && (
                     <div
                       className="h-full bg-emerald-500 dark:bg-emerald-400"
@@ -735,22 +735,22 @@ export function FinanceiroCompletoView() {
                   )}
                   {cardPct > 0 && (
                     <div
-                      className="h-full bg-sky-500 dark:bg-sky-400"
+                      className="h-full bg-sky-500 dark:bg-primary"
                       style={{ width: `${cardPct}%` }}
                     />
                   )}
                 </div>
 
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
                   <span>
                     À vista:{' '}
-                    <strong className="font-mono-num text-emerald-700 dark:text-emerald-400">
+                    <strong className="font-kpi text-emerald-700 dark:text-emerald-400">
                       {formatCurrencyBRL(m.aVista)}
                     </strong>
                   </span>
                   <span>
                     Parcelas cartão:{' '}
-                    <strong className="font-mono-num text-sky-700 dark:text-sky-400">
+                    <strong className="font-kpi text-sky-700 dark:text-primary">
                       {formatCurrencyBRL(m.parcelasCartao)}
                     </strong>
                   </span>
@@ -762,22 +762,22 @@ export function FinanceiroCompletoView() {
       </section>
 
       {/* Histórico de Entradas com Bruto, Taxa e Líquido */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+      <section className="luxury-card rounded-2xl p-4">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          <h3 className="font-display text-sm font-bold text-foreground">
             Entradas do Período ({periodIncomes.length})
           </h3>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
+          <span className="text-xs text-muted-foreground">
             Valores já com taxa descontada
           </span>
         </div>
 
         {periodIncomes.length === 0 ? (
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-muted-foreground">
             Nenhuma entrada registrada neste período.
           </p>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="divide-y divide-border">
             {periodIncomes.map((trx) => {
               const dt = new Date(trx.date);
               const dateLabel = dt.toLocaleDateString('pt-BR', {
@@ -797,15 +797,15 @@ export function FinanceiroCompletoView() {
                   <div className="flex min-w-0 items-start gap-2.5">
                     <ArrowUpCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                      <p className="truncate text-sm font-semibold text-foreground">
                         {trx.description}
                       </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-muted-foreground">
                         {dateLabel} · {trx.paymentMethod}
                       </p>
-                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
                         Líquido:{' '}
-                        <strong className="font-mono-num text-emerald-700 dark:text-emerald-400">
+                        <strong className="font-kpi text-emerald-700 dark:text-emerald-400">
                           {formatCurrencyBRL(netVal)}
                         </strong>
                         {feeVal > 0
@@ -814,7 +814,7 @@ export function FinanceiroCompletoView() {
                       </p>
                     </div>
                   </div>
-                  <span className="font-mono-num shrink-0 text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                  <span className="font-kpi shrink-0 text-sm font-bold text-emerald-700 dark:text-emerald-400">
                     + {formatCurrencyBRL(netVal)}
                   </span>
                 </div>

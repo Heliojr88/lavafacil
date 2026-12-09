@@ -73,10 +73,10 @@ export function EstoqueView() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+          <h2 className="font-display text-xl font-bold tracking-tight text-foreground">
             Estoque de Produtos
           </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-muted-foreground">
             Controle simples de materiais de trabalho
           </p>
         </div>
@@ -84,7 +84,7 @@ export function EstoqueView() {
         <button
           type="button"
           onClick={() => setNewProductOpen(true)}
-          className="flex min-h-[46px] items-center gap-1.5 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+          className="btn-electric flex min-h-[46px] items-center gap-1.5 rounded-xl px-4 text-sm whitespace-nowrap"
         >
           <Plus className="h-4 w-4" />
           <span>Novo Produto</span>
@@ -93,8 +93,8 @@ export function EstoqueView() {
 
       {/* Low stock alert banner */}
       {lowStockItems.length > 0 && (
-        <div className="flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+        <div className="flex items-start gap-3 rounded-2xl border border-accent/40 bg-accent/12 p-4 text-amber-900 dark:text-amber-200">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-accent" />
           <div className="text-sm">
             <p className="font-bold">
               {lowStockItems.length}{' '}
@@ -102,7 +102,7 @@ export function EstoqueView() {
                 ? 'produto está acabando'
                 : 'produtos estão acabando'}
             </p>
-            <p className="mt-0.5 text-amber-800 dark:text-amber-300">
+            <p className="mt-0.5 text-amber-800 dark:text-amber-300/90">
               {lowStockItems.map((i) => i.name).join(' · ')}
             </p>
           </div>
@@ -117,28 +117,26 @@ export function EstoqueView() {
           return (
             <article
               key={item.id}
-              className={`flex flex-col justify-between gap-4 rounded-2xl border bg-white p-4 dark:bg-slate-900 ${
-                isLow
-                  ? 'border-amber-300 dark:border-amber-700'
-                  : 'border-slate-200 dark:border-slate-800'
+              className={`luxury-card luxury-card-hover flex flex-col justify-between gap-4 rounded-2xl p-4 ${
+                isLow ? 'border-accent/45' : ''
               }`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <Package className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-                    <h3 className="truncate text-base font-bold text-slate-900 dark:text-white">
+                    <Package className="h-4 w-4 shrink-0 text-sky-700 dark:text-primary" />
+                    <h3 className="truncate text-base font-bold text-foreground">
                       {item.name}
                     </h3>
                   </div>
 
                   {isLow ? (
-                    <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                    <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:text-accent">
                       <AlertTriangle className="h-3.5 w-3.5" />
                       <span>Estoque baixo (mín. {item.minQuantity})</span>
                     </div>
                   ) : (
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    <p className="mt-1 text-xs text-muted-foreground">
                       Alerta abaixo de {item.minQuantity} {item.unit}
                     </p>
                   )}
@@ -146,15 +144,15 @@ export function EstoqueView() {
 
                 <div className="shrink-0 text-right">
                   <span
-                    className={`font-mono-num text-2xl font-bold ${
+                    className={`font-kpi text-2xl font-bold ${
                       isLow
-                        ? 'text-amber-700 dark:text-amber-400'
-                        : 'text-slate-900 dark:text-white'
+                        ? 'text-amber-700 dark:text-accent'
+                        : 'text-foreground'
                     }`}
                   >
                     {item.quantity}
                   </span>
-                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <p className="text-xs font-medium text-muted-foreground">
                     {item.unit}
                   </p>
                 </div>
@@ -165,7 +163,7 @@ export function EstoqueView() {
                   type="button"
                   disabled={item.quantity <= 0}
                   onClick={() => adjustInventory(item.id, -1)}
-                  className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm font-bold text-slate-800 transition-colors hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                  className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-background/60 px-3 text-sm font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-40 whitespace-nowrap"
                 >
                   <Minus className="h-4 w-4" />
                   <span>Usar 1</span>
@@ -174,7 +172,7 @@ export function EstoqueView() {
                 <button
                   type="button"
                   onClick={() => openRestock(item)}
-                  className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-3 text-sm font-bold text-white transition-colors hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                  className="btn-electric flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-sm whitespace-nowrap"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Comprar / Repor</span>
@@ -194,7 +192,7 @@ export function EstoqueView() {
       >
         <form onSubmit={handleConfirmRestock} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <label className="mb-1.5 block text-sm font-semibold text-foreground">
               Quantidade comprada ({restockItem?.unit})
             </label>
             <input
@@ -204,7 +202,7 @@ export function EstoqueView() {
               autoFocus
               value={restockQty}
               onChange={(e) => setRestockQty(e.target.value)}
-              className="font-mono-num w-full min-h-[50px] rounded-xl border border-slate-300 bg-white px-4 text-xl font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="luxury-input font-kpi w-full min-h-[50px] rounded-xl px-4 text-xl font-bold"
             />
           </div>
 
@@ -212,7 +210,7 @@ export function EstoqueView() {
             <>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  <label className="mb-1.5 block text-sm font-semibold text-foreground">
                     Quanto custou? (R$)
                   </label>
                   <input
@@ -222,12 +220,12 @@ export function EstoqueView() {
                     value={restockCost}
                     onChange={(e) => setRestockCost(e.target.value)}
                     placeholder="Opcional"
-                    className="font-mono-num w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3.5 text-base font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    className="luxury-input font-kpi w-full min-h-[48px] rounded-xl px-3.5 text-base font-bold"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  <label className="mb-1.5 block text-sm font-semibold text-foreground">
                     Forma de pagto
                   </label>
                   <select
@@ -235,7 +233,7 @@ export function EstoqueView() {
                     onChange={(e) =>
                       setRestockPayMethod(e.target.value as PaymentMethod)
                     }
-                    className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    className="luxury-input w-full min-h-[48px] rounded-xl px-3 text-sm font-semibold"
                   >
                     <option value="Pix">Pix</option>
                     <option value="Dinheiro">Dinheiro</option>
@@ -244,7 +242,7 @@ export function EstoqueView() {
                 </div>
               </div>
 
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-muted-foreground">
                 Se informar o custo, o gasto já entra automaticamente no Financeiro.
               </p>
             </>
@@ -252,7 +250,7 @@ export function EstoqueView() {
 
           <button
             type="submit"
-            className="flex min-h-[52px] w-full items-center justify-center rounded-xl bg-emerald-600 px-5 text-base font-bold text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950"
+            className="btn-luxury-primary flex min-h-[52px] w-full items-center justify-center rounded-xl px-5 text-base"
           >
             Confirmar Reposição
           </button>
@@ -268,7 +266,7 @@ export function EstoqueView() {
       >
         <form onSubmit={handleAddProduct} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <label className="mb-1.5 block text-sm font-semibold text-foreground">
               Nome do produto *
             </label>
             <input
@@ -278,19 +276,19 @@ export function EstoqueView() {
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="Ex: Silicone para painel"
-              className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="luxury-input w-full min-h-[48px] rounded-xl px-4 text-base"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Unidade
               </label>
               <select
                 value={newUnit}
                 onChange={(e) => setNewUnit(e.target.value as InventoryUnit)}
-                className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input w-full min-h-[48px] rounded-xl px-3 text-sm font-semibold"
               >
                 <option value="litros">Litros</option>
                 <option value="frascos">Frascos</option>
@@ -300,7 +298,7 @@ export function EstoqueView() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Quantidade inicial
               </label>
               <input
@@ -308,14 +306,14 @@ export function EstoqueView() {
                 min={0}
                 value={newQty}
                 onChange={(e) => setNewQty(e.target.value)}
-                className="font-mono-num w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input font-kpi w-full min-h-[48px] rounded-xl px-4 text-base font-bold"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Avisar quando chegar em
               </label>
               <input
@@ -323,13 +321,13 @@ export function EstoqueView() {
                 min={0}
                 value={newMin}
                 onChange={(e) => setNewMin(e.target.value)}
-                className="font-mono-num w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input font-kpi w-full min-h-[48px] rounded-xl px-4 text-base font-bold"
               />
             </div>
 
             {isAdmin && (
               <div>
-                <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                <label className="mb-1.5 block text-sm font-semibold text-foreground">
                   Valor pago (opcional)
                 </label>
                 <input
@@ -339,7 +337,7 @@ export function EstoqueView() {
                   value={newCost}
                   onChange={(e) => setNewCost(e.target.value)}
                   placeholder="R$ 0,00"
-                  className="font-mono-num w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="luxury-input font-kpi w-full min-h-[48px] rounded-xl px-4 text-base font-bold"
                 />
               </div>
             )}
@@ -347,7 +345,7 @@ export function EstoqueView() {
 
           <button
             type="submit"
-            className="flex min-h-[52px] w-full items-center justify-center rounded-xl bg-sky-600 px-5 text-base font-bold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950"
+            className="btn-electric flex min-h-[52px] w-full items-center justify-center rounded-xl px-5 text-base"
           >
             Salvar no Estoque
           </button>

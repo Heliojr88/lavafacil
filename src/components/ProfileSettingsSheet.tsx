@@ -270,7 +270,7 @@ export function ProfileSettingsSheet({
       <div className="space-y-5">
         {/* Section Tabs */}
         <div
-          className={`grid gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-800 ${
+          className={`grid gap-1.5 rounded-xl border border-border bg-background/70 p-1 ${
             isAdmin ? 'grid-cols-4' : 'grid-cols-2'
           }`}
         >
@@ -279,8 +279,8 @@ export function ProfileSettingsSheet({
             onClick={() => setSection('perfil')}
             className={`min-h-[42px] rounded-lg px-1.5 text-xs font-bold transition-colors ${
               section === 'perfil'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                ? 'bg-primary text-white shadow-xs dark:text-slate-950'
+                : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             Meus Dados
@@ -290,8 +290,8 @@ export function ProfileSettingsSheet({
             onClick={() => setSection('senha')}
             className={`min-h-[42px] rounded-lg px-1.5 text-xs font-bold transition-colors ${
               section === 'senha'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                ? 'bg-primary text-white shadow-xs dark:text-slate-950'
+                : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             Senha
@@ -303,8 +303,8 @@ export function ProfileSettingsSheet({
                 onClick={() => setSection('servicos')}
                 className={`min-h-[42px] rounded-lg px-1.5 text-xs font-bold transition-colors ${
                   section === 'servicos'
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                    ? 'bg-primary text-white shadow-xs dark:text-slate-950'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Serviços
@@ -314,8 +314,8 @@ export function ProfileSettingsSheet({
                 onClick={() => setSection('admin')}
                 className={`min-h-[42px] rounded-lg px-1.5 text-xs font-bold transition-colors ${
                   section === 'admin'
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                    ? 'bg-primary text-white shadow-xs dark:text-slate-950'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Lava-Jato
@@ -327,8 +327,8 @@ export function ProfileSettingsSheet({
         {/* Section 1: Own Profile */}
         {section === 'perfil' && (
           <form onSubmit={handleSaveProfile} className="space-y-4">
-            <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-800/60">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950">
+            <div className="flex items-center gap-3 rounded-xl border border-border bg-background/60 p-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-white dark:text-slate-950">
                 {isAdmin ? (
                   <ShieldCheck className="h-5 w-5" />
                 ) : (
@@ -336,10 +336,10 @@ export function ProfileSettingsSheet({
                 )}
               </div>
               <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                <p className="truncate text-sm font-bold text-foreground">
                   {currentUser.name}
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-muted-foreground">
                   Perfil: {roleLabel}
                   {currentUser.staffRoleLabel
                     ? ` (${currentUser.staffRoleLabel})`
@@ -350,7 +350,7 @@ export function ProfileSettingsSheet({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Seu nome *
               </label>
               <input
@@ -359,12 +359,12 @@ export function ProfileSettingsSheet({
                 disabled={isCaixa}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-800/70 dark:disabled:text-slate-400"
+                className="luxury-input min-h-[46px] w-full rounded-xl px-4 text-base disabled:opacity-60"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Telefone
               </label>
               <input
@@ -373,12 +373,12 @@ export function ProfileSettingsSheet({
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="(11) 99999-9999"
-                className="font-mono-num min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-800/70 dark:disabled:text-slate-400"
+                className="luxury-input font-kpi min-h-[46px] w-full rounded-xl px-4 text-base disabled:opacity-60"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 E-mail
               </label>
               <input
@@ -387,18 +387,18 @@ export function ProfileSettingsSheet({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="seu@email.com"
-                className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-800/70 dark:disabled:text-slate-400"
+                className="luxury-input min-h-[46px] w-full rounded-xl px-4 text-base disabled:opacity-60"
               />
             </div>
 
             {isCaixa ? (
-              <p className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
+              <p className="rounded-xl border border-border bg-background/60 px-3.5 py-2.5 text-xs text-muted-foreground">
                 Os dados cadastrais do perfil Caixa são gerenciados pelo Administrador da empresa. Você pode alterar sua senha na aba <strong>Senha</strong>.
               </p>
             ) : (
               <button
                 type="submit"
-                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950"
+                className="btn-electric flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm"
               >
                 <Check className="h-4 w-4" />
                 <span>Salvar Meus Dados</span>
@@ -411,13 +411,13 @@ export function ProfileSettingsSheet({
         {section === 'senha' && (
           <form onSubmit={handleChangePassword} className="space-y-4">
             {pwdError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/12 px-3.5 py-2.5 text-sm font-medium text-rose-700 dark:text-rose-200">
                 {pwdError}
               </div>
             )}
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Senha atual *
               </label>
               <input
@@ -426,12 +426,12 @@ export function ProfileSettingsSheet({
                 value={currentPwd}
                 onChange={(e) => setCurrentPwd(e.target.value)}
                 placeholder="Digite a senha atual"
-                className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input min-h-[46px] w-full rounded-xl px-4 text-base"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Nova senha *
               </label>
               <input
@@ -441,12 +441,12 @@ export function ProfileSettingsSheet({
                 value={newPwd}
                 onChange={(e) => setNewPwd(e.target.value)}
                 placeholder="Mínimo 6 caracteres"
-                className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input min-h-[46px] w-full rounded-xl px-4 text-base"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Repetir nova senha *
               </label>
               <input
@@ -456,14 +456,14 @@ export function ProfileSettingsSheet({
                 value={confirmPwd}
                 onChange={(e) => setConfirmPwd(e.target.value)}
                 placeholder="Digite novamente"
-                className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input min-h-[46px] w-full rounded-xl px-4 text-base"
               />
             </div>
 
             <button
               type="submit"
               disabled={isChangingPwd}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-sky-500 dark:text-slate-950"
+              className="btn-electric flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm disabled:cursor-not-allowed disabled:opacity-60"
             >
               <KeyRound className="h-4 w-4" />
               <span>
@@ -476,17 +476,17 @@ export function ProfileSettingsSheet({
         {/* Section 3: Admin Service & Price Catalog */}
         {section === 'servicos' && isAdmin && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-              <Tag className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+            <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+              <Tag className="h-4 w-4 text-sky-700 dark:text-primary" />
               <span>Tabela de Serviços e Preços</span>
             </div>
 
             {/* Add new service form */}
             <form
               onSubmit={handleAddService}
-              className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-800/60"
+              className="space-y-2.5 rounded-xl border border-border bg-background/60 p-3.5"
             >
-              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+              <p className="text-xs font-bold text-foreground">
                 Adicionar novo serviço
               </p>
               <div className="flex gap-2">
@@ -496,7 +496,7 @@ export function ProfileSettingsSheet({
                   value={newSvcName}
                   onChange={(e) => setNewSvcName(e.target.value)}
                   placeholder="Nome (ex: Vitrificação)"
-                  className="min-h-[44px] flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="luxury-input min-h-[44px] flex-1 rounded-xl px-3 text-sm"
                 />
                 <input
                   type="number"
@@ -506,12 +506,12 @@ export function ProfileSettingsSheet({
                   value={newSvcPrice}
                   onChange={(e) => setNewSvcPrice(e.target.value)}
                   placeholder="R$"
-                  className="font-mono-num min-h-[44px] w-24 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="luxury-input font-kpi min-h-[44px] w-24 rounded-xl px-3 text-sm font-bold"
                 />
               </div>
               <button
                 type="submit"
-                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-3 text-xs font-bold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950"
+                className="btn-electric flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs"
               >
                 <Plus className="h-4 w-4" />
                 <span>Adicionar à Tabela</span>
@@ -519,7 +519,7 @@ export function ProfileSettingsSheet({
             </form>
 
             {/* Existing services list */}
-            <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+            <div className="divide-y divide-border rounded-xl border border-border bg-background/40">
               {state.serviceCatalog.map((svc) => {
                 const isEditing = editingSvcId === svc.id;
                 return (
@@ -531,7 +531,7 @@ export function ProfileSettingsSheet({
                             type="text"
                             value={editSvcName}
                             onChange={(e) => setEditSvcName(e.target.value)}
-                            className="min-h-[40px] flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                            className="luxury-input min-h-[40px] flex-1 rounded-lg px-3 text-sm font-medium"
                           />
                           <input
                             type="number"
@@ -539,21 +539,21 @@ export function ProfileSettingsSheet({
                             step="1"
                             value={editSvcPrice}
                             onChange={(e) => setEditSvcPrice(e.target.value)}
-                            className="font-mono-num min-h-[40px] w-24 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                            className="luxury-input font-kpi min-h-[40px] w-24 rounded-lg px-3 text-sm font-bold"
                           />
                         </div>
                         <div className="flex gap-2">
                           <button
                             type="button"
                             onClick={() => handleSaveServiceEdit(svc.id)}
-                            className="min-h-[38px] flex-1 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white"
+                            className="min-h-[38px] flex-1 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white dark:bg-emerald-500 dark:text-slate-950"
                           >
                             Salvar
                           </button>
                           <button
                             type="button"
                             onClick={() => setEditingSvcId(null)}
-                            className="min-h-[38px] rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                            className="min-h-[38px] rounded-lg border border-border px-3 text-xs font-semibold text-muted-foreground hover:text-foreground"
                           >
                             Cancelar
                           </button>
@@ -565,13 +565,13 @@ export function ProfileSettingsSheet({
                           <p
                             className={`truncate text-sm font-bold ${
                               svc.active
-                                ? 'text-slate-900 dark:text-white'
-                                : 'text-slate-400 line-through dark:text-slate-500'
+                                ? 'text-foreground'
+                                : 'text-muted-foreground line-through opacity-70'
                             }`}
                           >
                             {svc.name}
                           </p>
-                          <p className="font-mono-num text-xs font-semibold text-sky-700 dark:text-sky-400">
+                          <p className="font-kpi text-xs font-semibold text-sky-700 dark:text-primary">
                             {formatCurrencyBRL(svc.defaultPrice)}
                           </p>
                         </div>
@@ -583,7 +583,7 @@ export function ProfileSettingsSheet({
                               startEditService(svc.id, svc.name, svc.defaultPrice)
                             }
                             aria-label={`Editar ${svc.name}`}
-                            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-xs font-semibold text-foreground hover:border-primary/40"
                           >
                             <Edit3 className="h-3.5 w-3.5" />
                             <span>Editar</span>
@@ -594,8 +594,8 @@ export function ProfileSettingsSheet({
                             onClick={() => toggleServiceCatalogItem(svc.id)}
                             className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-bold ${
                               svc.active
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                                ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                : 'border-border bg-surface text-muted-foreground'
                             }`}
                           >
                             {svc.active ? 'Ativo' : 'Desativado'}
@@ -610,26 +610,26 @@ export function ProfileSettingsSheet({
 
             {/* Meios de Pagamento e Taxas da Maquininha */}
             {!isPro ? (
-              <div className="space-y-3 border-t border-slate-200 pt-5 dark:border-slate-800">
+              <div className="space-y-3 border-t border-border pt-5">
                 <button
                   type="button"
                   onClick={() => setShowFeesUpgradeGate((prev) => !prev)}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-left transition-colors hover:bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/30 dark:hover:bg-amber-950/50"
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent/12 p-3.5 text-left transition-colors hover:bg-accent/18"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/20 text-amber-800 dark:text-accent">
                       <Lock className="h-4.5 w-4.5" />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-bold text-slate-900 dark:text-white">
+                        <span className="text-sm font-bold text-foreground">
                           Taxas de Maquininha
                         </span>
-                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-950">
+                        <span className="inline-flex items-center gap-0.5 rounded bg-accent px-1.5 py-0.5 text-[10px] font-extrabold text-slate-950">
                           PRO
                         </span>
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-400">
+                      <p className="text-xs text-muted-foreground">
                         Pix, Débito e Crédito (1x a 12x) · Toque para liberar no Gestão Total Pro
                       </p>
                     </div>
@@ -646,23 +646,23 @@ export function ProfileSettingsSheet({
             ) : (
             <form
               onSubmit={handleSavePaymentFees}
-              className="space-y-3 border-t border-slate-200 pt-5 dark:border-slate-800"
+              className="space-y-3 border-t border-border pt-5"
             >
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                <CreditCard className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                <CreditCard className="h-4 w-4 text-sky-700 dark:text-primary" />
                 <span>Meios de Pagamento e Taxas da Maquininha</span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-muted-foreground">
                 Ative ou desative opções de recebimento e informe a taxa (%) cobrada em cada uma.
               </p>
 
               {/* Dinheiro */}
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/60 p-3">
                 <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  <p className="text-sm font-bold text-foreground">
                     Dinheiro
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-muted-foreground">
                     Taxa fixa: 0%
                   </p>
                 </div>
@@ -676,8 +676,8 @@ export function ProfileSettingsSheet({
                   }
                   className={`min-h-[36px] rounded-lg border px-3 text-xs font-bold ${
                     feesDraft.cashEnabled
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                      : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                      ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                      : 'border-border bg-surface text-muted-foreground'
                   }`}
                 >
                   {feesDraft.cashEnabled ? 'Ativo' : 'Desativado'}
@@ -685,12 +685,12 @@ export function ProfileSettingsSheet({
               </div>
 
               {/* Pix */}
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/60 p-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  <p className="text-sm font-bold text-foreground">
                     Pix
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-muted-foreground">
                     0% padrão ou taxa se passar na maquininha
                   </p>
                 </div>
@@ -709,9 +709,9 @@ export function ProfileSettingsSheet({
                         }))
                       }
                       aria-label="Taxa Pix em porcentagem"
-                      className="font-mono-num min-h-[36px] w-20 rounded-lg border border-slate-300 bg-slate-50 px-2 text-center text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                      className="luxury-input font-kpi min-h-[36px] w-20 rounded-lg px-2 text-center text-xs font-bold"
                     />
-                    <span className="text-xs font-semibold text-slate-500">%</span>
+                    <span className="text-xs font-semibold text-muted-foreground">%</span>
                   </div>
                   <button
                     type="button"
@@ -723,8 +723,8 @@ export function ProfileSettingsSheet({
                     }
                     className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-bold ${
                       feesDraft.pixEnabled
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                        : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                        ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                        : 'border-border bg-surface text-muted-foreground'
                     }`}
                   >
                     {feesDraft.pixEnabled ? 'Ativo' : 'Off'}
@@ -733,12 +733,12 @@ export function ProfileSettingsSheet({
               </div>
 
               {/* Cartão de Débito */}
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/60 p-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  <p className="text-sm font-bold text-foreground">
                     Cartão de Débito
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-muted-foreground">
                     Taxa descontada pela maquininha
                   </p>
                 </div>
@@ -757,9 +757,9 @@ export function ProfileSettingsSheet({
                         }))
                       }
                       aria-label="Taxa Cartão de Débito em porcentagem"
-                      className="font-mono-num min-h-[36px] w-20 rounded-lg border border-slate-300 bg-slate-50 px-2 text-center text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                      className="luxury-input font-kpi min-h-[36px] w-20 rounded-lg px-2 text-center text-xs font-bold"
                     />
-                    <span className="text-xs font-semibold text-slate-500">%</span>
+                    <span className="text-xs font-semibold text-muted-foreground">%</span>
                   </div>
                   <button
                     type="button"
@@ -771,8 +771,8 @@ export function ProfileSettingsSheet({
                     }
                     className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-bold ${
                       feesDraft.debitEnabled
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                        : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                        ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                        : 'border-border bg-surface text-muted-foreground'
                     }`}
                   >
                     {feesDraft.debitEnabled ? 'Ativo' : 'Off'}
@@ -781,13 +781,13 @@ export function ProfileSettingsSheet({
               </div>
 
               {/* Cartão de Crédito (1x até 12x) */}
-              <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="space-y-3 rounded-xl border border-border bg-background/60 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-sm font-bold text-slate-900 dark:text-white">
+                    <p className="text-sm font-bold text-foreground">
                       Cartão de Crédito (1x até 12x)
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-muted-foreground">
                       Informe a taxa (%) para cada quantidade de parcelas
                     </p>
                   </div>
@@ -801,8 +801,8 @@ export function ProfileSettingsSheet({
                     }
                     className={`min-h-[36px] shrink-0 rounded-lg border px-2.5 text-xs font-bold ${
                       feesDraft.creditEnabled
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                        : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                        ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                        : 'border-border bg-surface text-muted-foreground'
                     }`}
                   >
                     {feesDraft.creditEnabled ? 'Ativo' : 'Desativado'}
@@ -814,9 +814,9 @@ export function ProfileSettingsSheet({
                     {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((parcel) => (
                       <div
                         key={parcel}
-                        className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                        className="flex items-center justify-between gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5"
                       >
-                        <span className="font-mono-num text-xs font-bold text-slate-700 dark:text-slate-200">
+                        <span className="font-kpi text-xs font-bold text-foreground">
                           {parcel}x
                         </span>
                         <div className="flex items-center gap-1">
@@ -837,9 +837,9 @@ export function ProfileSettingsSheet({
                               }));
                             }}
                             aria-label={`Taxa crédito ${parcel}x`}
-                            className="font-mono-num min-h-[32px] w-16 rounded-md border border-slate-300 bg-white px-1.5 text-right text-xs font-bold text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+                            className="luxury-input font-kpi min-h-[32px] w-16 rounded-md px-1.5 text-right text-xs font-bold"
                           />
-                          <span className="text-[11px] text-slate-500">%</span>
+                          <span className="text-[11px] text-muted-foreground">%</span>
                         </div>
                       </div>
                     ))}
@@ -849,7 +849,7 @@ export function ProfileSettingsSheet({
 
               <button
                 type="submit"
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950"
+                className="btn-electric flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 text-xs"
               >
                 <Check className="h-4 w-4" />
                 <span>Salvar Taxas da Maquininha</span>
@@ -863,26 +863,26 @@ export function ProfileSettingsSheet({
         {section === 'admin' && isAdmin && (
           <div className="space-y-5">
             {activeEmpresa && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/60">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
-                  {isPro && <Crown className="h-4 w-4 text-amber-500" />}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/60 px-3.5 py-2.5">
+                <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                  {isPro && <Crown className="h-4 w-4 text-accent" />}
                   <span>Plano Atual</span>
                 </div>
-                <span className="text-xs font-extrabold text-sky-700 dark:text-sky-400">
+                <span className="text-xs font-extrabold text-sky-700 dark:text-primary">
                   {getEmpresaPlanFullLabel(activeEmpresa.plano)}
                 </span>
               </div>
             )}
 
             <form onSubmit={handleSaveShop} className="space-y-4">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                <Building2 className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                <Building2 className="h-4 w-4 text-sky-700 dark:text-primary" />
                 <span>Dados da Empresa</span>
               </div>
 
               <div className="space-y-3">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                     Nome do estabelecimento <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -894,13 +894,13 @@ export function ProfileSettingsSheet({
                       setCompanySavedFeedback(false);
                     }}
                     placeholder="Ex.: LavaFácil Auto Spa"
-                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    className="luxury-input min-h-[44px] w-full rounded-xl px-3.5 text-sm font-medium"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                       CNPJ
                     </label>
                     <input
@@ -912,12 +912,12 @@ export function ProfileSettingsSheet({
                         setCompanySavedFeedback(false);
                       }}
                       placeholder="00.000.000/0000-00"
-                      className="font-mono-num min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                      className="luxury-input font-kpi min-h-[44px] w-full rounded-xl px-3.5 text-sm"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                       Telefone / WhatsApp da empresa
                     </label>
                     <input
@@ -929,13 +929,13 @@ export function ProfileSettingsSheet({
                         setCompanySavedFeedback(false);
                       }}
                       placeholder="(11) 98765-4321"
-                      className="font-mono-num min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                      className="luxury-input font-kpi min-h-[44px] w-full rounded-xl px-3.5 text-sm"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                     E-mail de contato
                   </label>
                   <input
@@ -946,21 +946,21 @@ export function ProfileSettingsSheet({
                       setCompanySavedFeedback(false);
                     }}
                     placeholder="contato@sualavajato.com.br"
-                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    className="luxury-input min-h-[44px] w-full rounded-xl px-3.5 text-sm"
                   />
                 </div>
               </div>
 
               {/* Endereço simples */}
-              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
-                  <MapPin className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+              <div className="space-y-3 rounded-xl border border-border bg-background/50 p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                  <MapPin className="h-3.5 w-3.5 text-sky-700 dark:text-primary" />
                   <span>Endereço completo</span>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                       CEP
                     </label>
                     <input
@@ -972,12 +972,12 @@ export function ProfileSettingsSheet({
                         setCompanySavedFeedback(false);
                       }}
                       placeholder="00000-000"
-                      className="font-mono-num min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="luxury-input font-kpi min-h-[44px] w-full rounded-xl px-3 text-sm"
                     />
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                       Logradouro / Rua
                     </label>
                     <input
@@ -988,14 +988,14 @@ export function ProfileSettingsSheet({
                         setCompanySavedFeedback(false);
                       }}
                       placeholder="Ex.: Av. Brasil"
-                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="luxury-input min-h-[44px] w-full rounded-xl px-3 text-sm"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                       Número
                     </label>
                     <input
@@ -1006,13 +1006,13 @@ export function ProfileSettingsSheet({
                         setCompanySavedFeedback(false);
                       }}
                       placeholder="Ex.: 1420"
-                      className="font-mono-num min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="luxury-input font-kpi min-h-[44px] w-full rounded-xl px-3 text-sm"
                     />
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      Complemento <span className="font-normal text-slate-400">(opcional)</span>
+                    <label className="mb-1 block text-xs font-semibold text-muted-foreground">
+                      Complemento <span className="font-normal opacity-75">(opcional)</span>
                     </label>
                     <input
                       type="text"
@@ -1022,14 +1022,14 @@ export function ProfileSettingsSheet({
                         setCompanySavedFeedback(false);
                       }}
                       placeholder="Galpão, Lote, Sala"
-                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="luxury-input min-h-[44px] w-full rounded-xl px-3 text-sm"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-6">
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                       Bairro
                     </label>
                     <input
@@ -1040,12 +1040,12 @@ export function ProfileSettingsSheet({
                         setCompanySavedFeedback(false);
                       }}
                       placeholder="Ex.: Centro"
-                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="luxury-input min-h-[44px] w-full rounded-xl px-3 text-sm"
                     />
                   </div>
 
                   <div className="sm:col-span-3">
-                    <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                       Cidade
                     </label>
                     <input
@@ -1056,12 +1056,12 @@ export function ProfileSettingsSheet({
                         setCompanySavedFeedback(false);
                       }}
                       placeholder="Ex.: São Paulo"
-                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="luxury-input min-h-[44px] w-full rounded-xl px-3 text-sm"
                     />
                   </div>
 
                   <div className="sm:col-span-1">
-                    <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <label className="mb-1 block text-xs font-semibold text-muted-foreground">
                       UF
                     </label>
                     <select
@@ -1071,7 +1071,7 @@ export function ProfileSettingsSheet({
                         setCompanySavedFeedback(false);
                       }}
                       aria-label="Estado (UF)"
-                      className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-2 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      className="luxury-input min-h-[44px] w-full rounded-xl px-2 text-sm font-semibold"
                     >
                       <option value="">--</option>
                       {BRAZIL_STATES.map((uf) => (
@@ -1087,7 +1087,7 @@ export function ProfileSettingsSheet({
               {companySavedFeedback && (
                 <div
                   role="status"
-                  className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+                  className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3.5 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300"
                 >
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   <span>Dados salvos com sucesso!</span>
@@ -1096,29 +1096,29 @@ export function ProfileSettingsSheet({
 
               <button
                 type="submit"
-                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950"
+                className="btn-electric flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm"
               >
                 <Check className="h-4 w-4" />
                 <span>Salvar dados da empresa</span>
               </button>
             </form>
 
-            <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
-              <h3 className="mb-1 text-sm font-bold text-slate-900 dark:text-white">
+            <div className="border-t border-border pt-4">
+              <h3 className="mb-1 text-sm font-bold text-foreground">
                 Controle de acesso da equipe
               </h3>
-              <p className="mb-2.5 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mb-2.5 text-xs text-muted-foreground">
                 Libere ou bloqueie o login dos funcionários no sistema. Cada usuário altera sua própria senha na aba Senha.
               </p>
-              <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+              <div className="divide-y divide-border rounded-xl border border-border bg-background/40">
                 {state.staff.map((m) => (
                   <div key={m.id} className="space-y-2 p-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                        <p className="truncate text-sm font-bold text-foreground">
                           {m.name}
                         </p>
-                        <p className="font-mono-num text-xs text-slate-500 dark:text-slate-400">
+                        <p className="font-kpi text-xs text-muted-foreground">
                           @{m.username} · {m.role}
                         </p>
                       </div>
@@ -1129,8 +1129,8 @@ export function ProfileSettingsSheet({
                           onClick={() => toggleStaffAccess(m.id)}
                           className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2.5 text-xs font-bold ${
                             m.accessEnabled
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                              : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300'
+                              ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                              : 'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300'
                           }`}
                         >
                           {m.accessEnabled ? (
@@ -1155,11 +1155,11 @@ export function ProfileSettingsSheet({
         )}
 
         {/* Logout Action */}
-        <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
+        <div className="border-t border-border pt-4">
           <button
             type="button"
             onClick={handleLogout}
-            className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 text-sm font-bold text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-950/70"
+            className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/12 px-4 text-sm font-bold text-rose-700 transition-colors hover:bg-rose-500/20 dark:text-rose-300"
           >
             <LogOut className="h-4.5 w-4.5" />
             <span>Sair do Sistema (Logout)</span>

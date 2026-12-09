@@ -19,7 +19,14 @@
         "approvedAt": { "type": "string", "maxLength": 64 },
         "dueDate": { "type": "string", "maxLength": 32 },
         "internalNotes": { "type": "string", "maxLength": 500 },
-        "paymentHistory": { "type": "array", "description": "Histórico de mensalidades renovadas da empresa." }
+        "paymentHistory": { "type": "array", "description": "Histórico de mensalidades renovadas da empresa." },
+        "assinaturaStatusPagamento": { "type": "string", "enum": ["pago", "pendente", "atrasado", "isento"] },
+        "assinaturaMetodo": { "type": "string", "enum": ["pix", "cartao_credito", "boleto", "manual", ""] },
+        "assinaturaGateway": { "type": "string", "enum": ["manual", "asaas", "mercadopago", "stripe"] },
+        "assinaturaIdExterno": { "type": "string", "maxLength": 120 },
+        "assinaturaUltimoPagamentoEm": { "type": "string", "maxLength": 64 },
+        "assinaturaProximoVencimento": { "type": "string", "maxLength": 32 },
+        "historicoAssinatura": { "type": "array", "description": "Histórico estruturado de pagamentos e renovações de assinatura." }
       },
       "required": ["id", "nomeFantasia", "nomeDono", "email", "telefone", "plano", "status", "ativo", "ownerUid", "createdAt"]
     },

@@ -327,45 +327,45 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
       {!completedSnapshot ? (
         <div className="space-y-5">
           {/* Summary + Base service value */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/70">
+          <div className="rounded-xl border border-border bg-background/60 p-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                <p className="text-xs font-medium text-muted-foreground">
                   {order.serviceType}
                 </p>
-                <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-white">
+                <p className="mt-0.5 text-sm font-bold text-foreground">
                   {customer?.name || 'Cliente'}
                 </p>
               </div>
-              <span className="font-mono-num rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-bold text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white">
+              <span className="font-kpi rounded-lg border border-border bg-surface px-3 py-1 text-xs font-bold tracking-wider text-foreground">
                 {formatPlateDisplay(order.plate)}
               </span>
             </div>
 
-            <div className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-700">
+            <div className="mt-3 border-t border-border pt-3">
               <div className="mb-1.5 flex items-center justify-between">
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <label className="block text-xs font-semibold text-muted-foreground">
                   Valor base do serviço (R$)
                 </label>
                 {isCaixa && (
-                  <span className="text-[11px] font-medium text-slate-400 dark:text-slate-400">
+                  <span className="text-[11px] font-medium text-muted-foreground">
                     Para reduzir, use Desconto autorizado
                   </span>
                 )}
               </div>
 
               {isCaixa ? (
-                <div className="flex min-h-[46px] items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 dark:border-slate-700 dark:bg-slate-900">
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                <div className="flex min-h-[46px] items-center justify-between rounded-xl border border-border bg-surface/80 px-3.5">
+                  <span className="text-xs font-semibold text-muted-foreground">
                     Tabela / Atendimento
                   </span>
-                  <span className="font-mono-num text-xl font-bold text-slate-900 dark:text-white">
+                  <span className="font-kpi text-xl font-bold text-foreground">
                     {formatCurrencyBRL(baseServiceAmount)}
                   </span>
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
-                  <span className="font-mono-num text-base font-bold text-slate-500 dark:text-slate-400">
+                  <span className="font-kpi text-base font-bold text-muted-foreground">
                     R$
                   </span>
                   <input
@@ -379,7 +379,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                         setAuthorizedDiscount(null);
                       }
                     }}
-                    className="font-mono-num min-h-[46px] flex-1 rounded-xl border border-slate-300 bg-white px-3.5 text-xl font-bold text-slate-900 focus:border-sky-600 focus:outline-none dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+                    className="luxury-input font-kpi min-h-[46px] flex-1 rounded-xl px-3.5 text-xl font-bold"
                   />
                 </div>
               )}
@@ -387,15 +387,15 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
           </div>
 
           {/* Seção de Desconto com Autorização de Administrador */}
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-700 dark:bg-slate-900/60">
+          <div className="rounded-xl border border-border bg-background/60 p-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Tag className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                <Tag className="h-4 w-4 text-sky-700 dark:text-primary" />
+                <span className="text-sm font-bold text-foreground">
                   Desconto
                 </span>
                 {authorizedDiscount && (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                     <ShieldCheck className="h-3 w-3" />
                     Autorizado
                   </span>
@@ -410,7 +410,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                     setAuthModalOpen(false);
                     setAuthError('');
                   }}
-                  className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  className="min-h-[34px] rounded-lg border border-border bg-surface px-3 text-xs font-bold text-foreground transition-colors hover:border-primary/40"
                 >
                   {discountOpen ? 'Ocultar' : 'Aplicar desconto'}
                 </button>
@@ -418,7 +418,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                 <button
                   type="button"
                   onClick={handleRemoveDiscount}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/12 px-2.5 text-xs font-bold text-rose-700 hover:bg-rose-500/20 dark:text-rose-300"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>Remover</span>
@@ -427,7 +427,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
             </div>
 
             {authorizedDiscount ? (
-              <div className="mt-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+              <div className="mt-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-2.5 text-xs text-emerald-800 dark:text-emerald-200">
                 <p className="font-bold">
                   Desconto de - {formatCurrencyBRL(appliedDiscountAmount)} aplicado
                   {authorizedDiscount.mode === 'percentual'
@@ -440,7 +440,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
               </div>
             ) : (
               discountOpen && (
-                <div className="mt-3 space-y-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <div className="mt-3 space-y-3 border-t border-border pt-3">
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -450,8 +450,8 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                       }}
                       className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border text-xs font-bold transition-colors ${
                         discountMode === 'valor'
-                          ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          ? 'border-primary bg-primary text-white dark:text-slate-950'
+                          : 'border-border bg-surface text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       <span>Valor (R$)</span>
@@ -464,8 +464,8 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                       }}
                       className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border text-xs font-bold transition-colors ${
                         discountMode === 'percentual'
-                          ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          ? 'border-primary bg-primary text-white dark:text-slate-950'
+                          : 'border-border bg-surface text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       <Percent className="h-3.5 w-3.5" />
@@ -475,7 +475,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
 
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <div className="flex flex-1 items-center gap-2">
-                      <span className="font-mono-num text-sm font-bold text-slate-500 dark:text-slate-400">
+                      <span className="font-kpi text-sm font-bold text-muted-foreground">
                         {discountMode === 'valor' ? 'R$' : '%'}
                       </span>
                       <input
@@ -491,7 +491,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                         placeholder={
                           discountMode === 'valor' ? 'Ex: 10,00' : 'Ex: 10'
                         }
-                        className="font-mono-num min-h-[42px] flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 focus:border-sky-600 focus:outline-none dark:border-slate-600 dark:bg-slate-950 dark:text-white"
+                        className="luxury-input font-kpi min-h-[42px] flex-1 rounded-xl px-3 text-sm font-bold"
                       />
                     </div>
 
@@ -499,7 +499,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                       type="button"
                       disabled={draftDiscountReais <= 0}
                       onClick={handleOpenAdminAuth}
-                      className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-xs font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-accent px-3.5 text-xs font-extrabold text-slate-950 transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Lock className="h-3.5 w-3.5" />
                       <span>Autorizar Desconto</span>
@@ -507,7 +507,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                   </div>
 
                   {draftDiscountReais > 0 && !authModalOpen && (
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <p className="text-[11px] text-muted-foreground">
                       Prévia do desconto: -{formatCurrencyBRL(draftDiscountReais)} (exige login e senha de um Administrador para liberar).
                     </p>
                   )}
@@ -516,9 +516,9 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                   {authModalOpen && (
                     <form
                       onSubmit={handleAuthorizeDiscount}
-                      className="space-y-3 rounded-xl border border-amber-300 bg-amber-50/70 p-3.5 dark:border-amber-800 dark:bg-amber-950/40"
+                      className="space-y-3 rounded-xl border border-accent/40 bg-accent/10 p-3.5"
                     >
-                      <div className="flex items-center gap-2 text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-amber-800 dark:text-accent">
                         <Lock className="h-4 w-4 shrink-0" />
                         <span>
                           Autorização do Administrador para desconto de{' '}
@@ -528,7 +528,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
 
                       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                         <div>
-                          <label className="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                          <label className="mb-1 block text-[11px] font-bold text-foreground">
                             Usuário ou E-mail do Admin *
                           </label>
                           <input
@@ -541,11 +541,11 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                             }}
                             placeholder="Ex: admin"
                             autoComplete="username"
-                            className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-sky-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                            className="luxury-input min-h-[40px] w-full rounded-lg px-3 text-sm"
                           />
                         </div>
                         <div>
-                          <label className="mb-1 block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                          <label className="mb-1 block text-[11px] font-bold text-foreground">
                             Senha do Admin *
                           </label>
                           <input
@@ -558,7 +558,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                             }}
                             placeholder="••••••"
                             autoComplete="current-password"
-                            className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-sky-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                            className="luxury-input min-h-[40px] w-full rounded-lg px-3 text-sm"
                           />
                         </div>
                       </div>
@@ -566,7 +566,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                       {authError && (
                         <div
                           role="alert"
-                          className="flex items-start gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
+                          className="flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-500/12 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-200"
                         >
                           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                           <span>{authError}</span>
@@ -580,14 +580,14 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                             setAuthModalOpen(false);
                             setAuthError('');
                           }}
-                          className="min-h-[36px] rounded-lg px-3 text-xs font-semibold text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800"
+                          className="min-h-[36px] rounded-lg px-3 text-xs font-semibold text-muted-foreground hover:bg-surface hover:text-foreground"
                         >
                           Cancelar
                         </button>
                         <button
                           type="submit"
                           disabled={authLoading}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60 dark:bg-emerald-500 dark:text-slate-950"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-60 dark:bg-emerald-500 dark:text-slate-950"
                         >
                           <ShieldCheck className="h-3.5 w-3.5" />
                           <span>
@@ -606,7 +606,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
 
           {/* Payment method (only active methods) */}
           <div className="space-y-3">
-            <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <label className="block text-sm font-semibold text-foreground">
               Como o cliente pagou?
             </label>
             <div
@@ -625,10 +625,10 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                     key={method}
                     type="button"
                     onClick={() => setPaymentCategory(method)}
-                    className={`flex min-h-[64px] flex-col items-center justify-center gap-1.5 rounded-xl border p-2 text-sm font-bold transition-colors ${
+                    className={`flex min-h-[64px] flex-col items-center justify-center gap-1.5 rounded-xl border p-2 text-sm font-bold transition-all ${
                       selected
-                        ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                        ? 'border-primary bg-primary text-white shadow-sm dark:text-slate-950'
+                        : 'border-border bg-background/60 text-foreground hover:border-primary/40'
                     }`}
                   >
                     <Icon className="h-5 w-5" />
@@ -639,7 +639,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
             </div>
 
             {paymentCategory === 'Cartão' && (
-              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-700 dark:bg-slate-800/60">
+              <div className="space-y-3 rounded-xl border border-border bg-background/60 p-3.5">
                 <div
                   className={`grid gap-2 ${
                     paymentFees.debitEnabled && paymentFees.creditEnabled
@@ -653,8 +653,8 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                       onClick={() => setCardType('Débito')}
                       className={`min-h-[46px] rounded-xl border text-sm font-bold transition-colors ${
                         resolvedCardType === 'Débito'
-                          ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
-                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200'
+                          ? 'border-primary bg-primary text-white dark:text-slate-950'
+                          : 'border-border bg-surface text-foreground hover:border-primary/40'
                       }`}
                     >
                       {isPro
@@ -668,8 +668,8 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                       onClick={() => setCardType('Crédito')}
                       className={`min-h-[46px] rounded-xl border text-sm font-bold transition-colors ${
                         resolvedCardType === 'Crédito'
-                          ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
-                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200'
+                          ? 'border-primary bg-primary text-white dark:text-slate-950'
+                          : 'border-border bg-surface text-foreground hover:border-primary/40'
                       }`}
                     >
                       Crédito
@@ -679,7 +679,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
 
                 {resolvedCardType === 'Crédito' && paymentFees.creditEnabled && (
                   <div>
-                    <p className="mb-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <p className="mb-2 text-xs font-semibold text-muted-foreground">
                       Em quantas vezes?
                     </p>
                     <div className="grid grid-cols-4 gap-2">
@@ -693,19 +693,19 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                             onClick={() => setInstallments(num)}
                             className={`flex min-h-[46px] flex-col items-center justify-center rounded-lg border px-1 py-1 transition-colors ${
                               active
-                                ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
-                                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200'
+                                ? 'border-primary bg-primary text-white dark:text-slate-950'
+                                : 'border-border bg-surface text-foreground hover:border-primary/40'
                             }`}
                           >
-                            <span className="font-mono-num text-sm font-bold leading-none">
+                            <span className="font-kpi text-sm font-bold leading-none">
                               {num}x
                             </span>
                             {isPro && (
                               <span
-                                className={`font-mono-num mt-0.5 text-[10px] ${
+                                className={`font-kpi mt-0.5 text-[10px] ${
                                   active
-                                    ? 'text-sky-100 dark:text-slate-900'
-                                    : 'text-slate-400 dark:text-slate-400'
+                                    ? 'text-white/90 dark:text-slate-900'
+                                    : 'text-muted-foreground'
                                 }`}
                               >
                                 +{formatPercentBR(fee)}
@@ -721,10 +721,10 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
             )}
 
             {/* Financial Summary: Base / Discount / Subtotal / Card Surcharge (+) / Total */}
-            <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs dark:border-slate-700 dark:bg-slate-800/50">
-              <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
+            <div className="space-y-1.5 rounded-xl border border-border bg-background/60 px-3.5 py-3 text-xs">
+              <div className="flex items-center justify-between text-muted-foreground">
                 <span>Valor base do serviço</span>
-                <span className="font-mono-num font-semibold">
+                <span className="font-kpi font-semibold text-foreground">
                   {formatCurrencyBRL(baseServiceAmount)}
                 </span>
               </div>
@@ -735,13 +735,13 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                     <span>
                       Desconto autorizado ({authorizedDiscount?.adminName})
                     </span>
-                    <span className="font-mono-num font-semibold">
+                    <span className="font-kpi font-semibold">
                       - {formatCurrencyBRL(appliedDiscountAmount)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-slate-700 dark:text-slate-200">
+                  <div className="flex items-center justify-between text-foreground">
                     <span className="font-semibold">Subtotal após desconto</span>
-                    <span className="font-mono-num font-bold">
+                    <span className="font-kpi font-bold">
                       {formatCurrencyBRL(subtotalAfterDiscount)}
                     </span>
                   </div>
@@ -749,15 +749,15 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
               )}
 
               {isPro && isCardPayment && (
-                <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
+                <div className="flex items-center justify-between text-muted-foreground">
                   <span>
                     Acréscimo da maquininha ({formatPercentBR(activeFeePercent)})
                   </span>
                   <span
-                    className={`font-mono-num font-semibold ${
+                    className={`font-kpi font-semibold ${
                       calculatedFeeAmount > 0
-                        ? 'text-amber-700 dark:text-amber-300'
-                        : 'text-slate-500 dark:text-slate-400'
+                        ? 'text-amber-700 dark:text-accent'
+                        : 'text-muted-foreground'
                     }`}
                   >
                     + {formatCurrencyBRL(calculatedFeeAmount)}
@@ -766,25 +766,25 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
               )}
 
               {isPro && paymentCategory === 'Pix' && calculatedFeeAmount > 0 && (
-                <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
+                <div className="flex items-center justify-between text-muted-foreground">
                   <span>Taxa Pix ({formatPercentBR(activeFeePercent)})</span>
-                  <span className="font-mono-num font-semibold text-rose-600 dark:text-rose-400">
+                  <span className="font-kpi font-semibold text-rose-600 dark:text-rose-400">
                     - {formatCurrencyBRL(calculatedFeeAmount)}
                   </span>
                 </div>
               )}
 
-              <div className="flex items-center justify-between border-t border-slate-200 pt-1.5 text-sm font-bold text-emerald-700 dark:border-slate-700 dark:text-emerald-400">
+              <div className="flex items-center justify-between border-t border-border pt-1.5 text-sm font-bold text-emerald-700 dark:text-emerald-400">
                 <span>Total a cobrar / receber</span>
-                <span className="font-mono-num">
+                <span className="font-kpi text-base">
                   {formatCurrencyBRL(totalToCharge)}
                 </span>
               </div>
 
               {isPro && paymentCategory === 'Pix' && calculatedFeeAmount > 0 && (
-                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                   <span>Valor líquido na conta</span>
-                  <span className="font-mono-num font-semibold">
+                  <span className="font-kpi font-semibold text-foreground">
                     {formatCurrencyBRL(calculatedNetAmount)}
                   </span>
                 </div>
@@ -794,16 +794,16 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
 
           {/* Washer responsible selector (Admin only; Caixa preserves order's assigned staff) */}
           {!isCaixa && (
-            <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
-              <label className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
-                <UserCheck className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+            <div className="rounded-xl border border-border bg-background/50 p-4">
+              <label className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
+                <UserCheck className="h-4 w-4 text-sky-700 dark:text-primary" />
                 <span>Lavador responsável</span>
               </label>
 
               <select
                 value={staffId}
                 onChange={(e) => setStaffId(e.target.value)}
-                className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:border-sky-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input w-full min-h-[48px] rounded-xl px-3 text-sm font-medium"
               >
                 <option value="">Sem vínculo de funcionário</option>
                 {state.staff.map((m) => (
@@ -822,14 +822,14 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
             <button
               type="button"
               onClick={onClose}
-              className="flex min-h-[54px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="flex min-h-[54px] items-center justify-center rounded-xl border border-border bg-background/60 px-4 text-sm font-bold text-foreground transition-colors hover:border-primary/40"
             >
               Cancelar
             </button>
             <button
               type="button"
               onClick={handleConfirmPayment}
-              className="flex min-h-[54px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-base font-bold text-white transition-colors hover:bg-emerald-700 active:scale-[0.99] dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+              className="btn-luxury-primary flex min-h-[54px] flex-1 items-center justify-center gap-2 rounded-xl px-5 text-base whitespace-nowrap"
             >
               <CheckCircle2 className="h-5 w-5" />
               <span>
@@ -840,19 +840,19 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
+          <div className="flex items-center gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/12 p-4 text-emerald-800 dark:text-emerald-200">
             <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <div className="text-sm">
               <p className="font-bold">
                 Recebimento de {formatCurrencyBRL(completedSnapshot.grossAmount)} ({completedSnapshot.paymentLabel}) registrado!
               </p>
               {completedSnapshot.discountAmount > 0 && (
-                <p className="mt-0.5 text-xs text-emerald-800 dark:text-emerald-300">
+                <p className="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">
                   Desconto aplicado: -{formatCurrencyBRL(completedSnapshot.discountAmount)} · Subtotal: {formatCurrencyBRL(completedSnapshot.subtotalAmount)}
                 </p>
               )}
               {completedSnapshot.feeAmount > 0 && (
-                <p className="mt-0.5 text-xs text-emerald-800 dark:text-emerald-300">
+                <p className="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">
                   {completedSnapshot.isCardSurcharge
                     ? `Subtotal serviço: ${formatCurrencyBRL(completedSnapshot.netAmount)} + Acréscimo maquininha (${formatPercentBR(completedSnapshot.feePercent)}): +${formatCurrencyBRL(completedSnapshot.feeAmount)}`
                     : `Líquido na conta: ${formatCurrencyBRL(completedSnapshot.netAmount)} (taxa ${formatPercentBR(completedSnapshot.feePercent)})`}
@@ -862,10 +862,10 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
           </div>
 
           <div>
-            <p className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <p className="mb-2 text-sm font-semibold text-foreground">
               Avisar o cliente pelo WhatsApp:
             </p>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm leading-relaxed text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200">
+            <div className="rounded-xl border border-border bg-background/60 p-3.5 text-sm leading-relaxed text-foreground">
               {completedSnapshot.message}
             </div>
           </div>
@@ -874,7 +874,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
             <button
               type="button"
               onClick={handleCopyMessage}
-              className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:hover:bg-slate-700"
+              className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-border bg-background/60 px-4 text-sm font-bold text-foreground hover:border-primary/40"
             >
               <Copy className="h-4 w-4" />
               <span>Copiar Mensagem</span>
@@ -884,7 +884,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
               href={completedSnapshot.whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+              className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950"
             >
               <MessageCircle className="h-4 w-4" />
               <span>Enviar no WhatsApp</span>
@@ -894,7 +894,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
           <button
             type="button"
             onClick={onClose}
-            className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white"
+            className="btn-electric flex min-h-[48px] w-full items-center justify-center rounded-xl text-sm"
           >
             {isCaixa ? 'Voltar para o Caixa' : 'Voltar para o Pátio'}
           </button>

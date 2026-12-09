@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BellRing,
@@ -26,6 +26,7 @@ import { FinanceiroView } from './components/FinanceiroView';
 import { EstoqueView } from './components/EstoqueView';
 import { EquipeView } from './components/EquipeView';
 import { LoginScreen } from './components/LoginScreen';
+import { LandingPage } from './components/LandingPage';
 import { ProfileSettingsSheet } from './components/ProfileSettingsSheet';
 import { AdminAlertsSheet } from './components/AdminAlertsSheet';
 import { SuperAdminDashboard } from './components/SuperAdminDashboard';
@@ -33,6 +34,14 @@ import { EmpresaLockScreen } from './components/EmpresaLockScreen';
 import { ProUpgradeGate } from './components/ProUpgradeGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SEED_EMPRESA_A_ID } from './data/seedData';
+
+type PublicView = 'landing' | 'login';
+
+function getPublicViewFromPath(pathname: string): PublicView {
+  const clean = pathname.replace(/\/+$/, '');
+  if (clean === '/login') return 'login';
+  return 'landing';
+}
 
 const ADMIN_NAV_ITEMS: {
   id: AppTab;
@@ -89,6 +98,39 @@ function LavaFacilShell() {
   const [dismissedAnnouncementAt, setDismissedAnnouncementAt] = useState<
     string | null
   >(null);
+  const [publicView, setPublicView] = useState<PublicView>(() =>
+    getPublicViewFromPath(window.location.pathname)
+  );
+  const wasAuthenticatedRef = useRef<boolean>(Boolean(currentUser));
+
+  const navigatePublic = useCallback((view: PublicView) => {
+    setPublicView(view);
+    const targetPath = view === 'login' ? '/login' : '/';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setPublicView(getPublicViewFromPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (currentUser) {
+      wasAuthenticatedRef.current = true;
+    } else if (wasAuthenticatedRef.current) {
+      wasAuthenticatedRef.current = false;
+      setPublicView('login');
+      if (window.location.pathname !== '/login') {
+        window.history.replaceState({}, '', '/login');
+      }
+    }
+  }, [currentUser]);
 
   const visibleNavItems = useMemo(() => {
     if (isAdmin) return ADMIN_NAV_ITEMS;
@@ -141,22 +183,26 @@ function LavaFacilShell() {
   return (
     <>
       {!currentUser ? (
-        <LoginScreen />
+        publicView === 'landing' ? (
+          <LandingPage onGoToLogin={() => navigatePublic('login')} />
+        ) : (
+          <LoginScreen onBackToLanding={() => navigatePublic('landing')} />
+        )
       ) : isSuperAdmin ? (
         <SuperAdminDashboard />
       ) : isEmpresaLocked ? (
         <EmpresaLockScreen />
       ) : (
-        <div className="print-shell-reset flex min-h-screen w-full flex-col bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
+        <div className="print-shell-reset flex min-h-screen w-full flex-col bg-background luxury-glow-bg text-foreground transition-colors">
           {/* Top App Bar */}
-          <header className="no-print sticky top-0 z-30 w-full border-b border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
+          <header className="no-print sticky top-0 z-30 w-full border-b border-border bg-surface-glass">
             <div className="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 md:h-16 lg:px-8">
               <div className="flex min-w-0 shrink-0 items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/15 text-primary shadow-[0_0_16px_color-mix(in_oklch,var(--primary)_25%,transparent)]">
                   <Droplets className="h-4.5 w-4.5" />
                 </div>
                 <div className="min-w-0 leading-tight">
-                  <span className="block whitespace-nowrap font-display text-base font-extrabold tracking-tight text-slate-900 sm:text-lg dark:text-white">
+                  <span className="block whitespace-nowrap font-display text-base font-extrabold tracking-tight text-foreground sm:text-lg">
                     LavaFácil
                   </span>
                   <span
@@ -167,15 +213,15 @@ function LavaFacilShell() {
                         ? 'Conectando à nuvem...'
                         : 'Operando em modo local/offline'
                     }
-                    className="inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-semibold text-slate-500 dark:text-slate-400"
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10px] font-semibold text-muted-foreground"
                   >
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${
                         cloudStatus === 'connected'
-                          ? 'bg-emerald-500'
+                          ? 'bg-emerald-400'
                           : cloudStatus === 'connecting'
-                          ? 'bg-sky-500 animate-pulse'
-                          : 'bg-amber-500'
+                          ? 'bg-primary'
+                          : 'bg-accent'
                       }`}
                     />
                     <span>
@@ -204,26 +250,26 @@ function LavaFacilShell() {
                       onClick={() => setActiveTab(item.id)}
                       className={`relative flex min-h-[44px] items-center gap-1.5 whitespace-nowrap text-sm font-bold transition-colors ${
                         active
-                          ? 'text-sky-600 dark:text-sky-400'
-                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                          ? 'text-primary'
+                          : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       <span>{item.label}</span>
                       {isLockedEstoque ? (
-                        <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300">
+                        <span className="inline-flex items-center gap-0.5 rounded-md border border-accent/40 bg-accent/15 px-1.5 py-0.5 text-[10px] font-extrabold text-accent">
                           <Lock className="h-2.5 w-2.5" />
                           PRO
                         </span>
                       ) : (
                         item.id === 'estoque' &&
                         lowStockCount > 0 && (
-                          <span className="font-mono-num text-xs font-bold text-amber-600 dark:text-amber-400">
+                          <span className="font-kpi text-xs font-bold text-accent">
                             ({lowStockCount})
                           </span>
                         )
                       )}
                       {active && (
-                        <span className="absolute right-0 bottom-0 left-0 h-0.5 rounded-full bg-sky-600 dark:bg-sky-400" />
+                        <span className="absolute right-0 bottom-0 left-0 h-0.5 rounded-full bg-primary shadow-[0_0_10px_var(--primary)]" />
                       )}
                     </button>
                   );
@@ -232,7 +278,7 @@ function LavaFacilShell() {
                   <button
                     type="button"
                     onClick={() => setSettingsOpen(true)}
-                    className="flex min-h-[44px] items-center gap-1.5 whitespace-nowrap text-sm font-bold text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                    className="flex min-h-[44px] items-center gap-1.5 whitespace-nowrap text-sm font-bold text-muted-foreground transition-colors hover:text-foreground"
                   >
                     <span>Meu Perfil</span>
                   </button>
@@ -243,13 +289,13 @@ function LavaFacilShell() {
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 {isAdmin && activeEmpresa && (
                   <span
-                    className={`hidden sm:inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+                    className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold whitespace-nowrap ${
                       isPro
-                        ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/50 dark:text-amber-300'
-                        : 'border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                        ? 'border-accent/40 bg-accent/15 text-accent'
+                        : 'border-border bg-surface/80 text-muted-foreground'
                     }`}
                   >
-                    {isPro && <Crown className="h-3 w-3 text-amber-500" />}
+                    {isPro && <Crown className="h-3 w-3 text-accent" />}
                     <span>
                       {isPro
                         ? 'Plano Gestão Total Pro'
@@ -262,19 +308,19 @@ function LavaFacilShell() {
                     type="button"
                     onClick={() => setAlertsOpen(true)}
                     aria-label="Abrir painel de alertas da equipe"
-                    className={`relative flex min-h-[40px] items-center gap-1.5 rounded-xl border px-2.5 text-xs font-bold transition-colors ${
+                    className={`relative flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-xs font-bold transition-colors ${
                       openAlertsCount > 0
-                        ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                        ? 'border-accent/45 bg-accent/15 text-accent hover:bg-accent/20'
+                        : 'border-border bg-surface/70 text-foreground hover:border-primary/40 hover:bg-surface'
                     }`}
                   >
-                    <BellRing className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <BellRing className="h-4 w-4 shrink-0 text-accent" />
                     <span>Alertas</span>
                     <span
-                      className={`font-mono-num inline-flex h-5 min-w-[20px] items-center justify-center rounded-md px-1 text-[11px] font-extrabold ${
+                      className={`font-kpi inline-flex h-5 min-w-[20px] items-center justify-center rounded-md px-1 text-[11px] font-extrabold ${
                         openAlertsCount > 0
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                          ? 'bg-accent text-slate-950'
+                          : 'bg-background/70 text-muted-foreground'
                       }`}
                     >
                       {openAlertsCount}
@@ -286,14 +332,14 @@ function LavaFacilShell() {
                   type="button"
                   onClick={() => setSettingsOpen(true)}
                   aria-label="Abrir meu perfil e configurações"
-                  className="flex min-h-[40px] max-w-[120px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 text-left transition-colors hover:bg-slate-100 sm:max-w-[180px] sm:gap-2 sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
+                  className="flex min-h-[40px] max-w-[130px] items-center gap-1.5 rounded-xl border border-border bg-surface/70 px-2.5 text-left transition-colors hover:border-primary/40 hover:bg-surface sm:max-w-[190px] sm:gap-2 sm:px-3"
                 >
-                  <Settings className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                  <Settings className="h-4 w-4 shrink-0 text-primary" />
                   <div className="min-w-0 leading-tight">
-                    <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                    <p className="truncate text-xs font-bold text-foreground">
                       {firstName}
                     </p>
-                    <p className="truncate text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                    <p className="truncate text-[10px] font-medium text-muted-foreground">
                       {shortRole}
                     </p>
                   </div>
@@ -307,12 +353,12 @@ function LavaFacilShell() {
                       ? 'Mudar para modo escuro'
                       : 'Mudar para modo claro'
                   }
-                  className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-border bg-surface/70 text-foreground transition-colors hover:border-primary/40 hover:bg-surface"
                 >
                   {theme === 'light' ? (
                     <Moon className="h-4 w-4" />
                   ) : (
-                    <Sun className="h-4 w-4" />
+                    <Sun className="h-4 w-4 text-accent" />
                   )}
                 </button>
               </div>
@@ -327,21 +373,21 @@ function LavaFacilShell() {
                 dismissedAnnouncementAt !== platformAnnouncement.updatedAt && (
                   <div
                     role="status"
-                    className={`no-print mb-3 flex items-start justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${
+                    className={`no-print mb-3 flex items-start justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs backdrop-blur-md ${
                       platformAnnouncement.tipo === 'warning'
-                        ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200'
-                        : 'border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-200'
+                        ? 'border-accent/40 bg-accent/10 text-foreground'
+                        : 'border-primary/35 bg-primary/10 text-foreground'
                     }`}
                   >
                     <div className="flex min-w-0 items-start gap-2.5">
                       {platformAnnouncement.tipo === 'warning' ? (
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
                       ) : (
-                        <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                        <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                       )}
                       <div className="min-w-0">
-                        <span className="font-bold">Comunicado LavaFácil: </span>
-                        <span className="break-words">
+                        <span className="font-bold text-foreground">Comunicado LavaFácil: </span>
+                        <span className="break-words text-muted-foreground">
                           {platformAnnouncement.mensagem}
                         </span>
                       </div>
@@ -354,7 +400,7 @@ function LavaFacilShell() {
                         )
                       }
                       aria-label="Fechar comunicado da plataforma"
-                      className="shrink-0 rounded-lg p-1 opacity-75 hover:opacity-100"
+                      className="shrink-0 rounded-lg p-1 text-muted-foreground hover:text-foreground"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -362,15 +408,15 @@ function LavaFacilShell() {
                 )}
 
               {isAdmin && activeEmpresa && !isPro && (
-                <div className="no-print mb-3 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 sm:hidden dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+                <div className="no-print mb-3 flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-glass px-3 py-1.5 text-xs font-semibold text-foreground sm:hidden">
                   <span>Plano Pátio Organizado</span>
-                  <span className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="font-kpi text-[11px] text-muted-foreground">
                     Básico
                   </span>
                 </div>
               )}
               {isAdmin && !firebaseConfigured && !dismissConfigNotice && (
-                <div className="no-print mb-3 flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
+                <div className="no-print mb-3 flex items-center justify-between gap-2 rounded-xl border border-accent/40 bg-accent/10 px-3.5 py-2.5 text-xs text-foreground">
                   <span>
                     Firebase não configurado nas variáveis de ambiente (VITE_FIREBASE_*). O sistema está operando em modo local até a configuração das chaves.
                   </span>
@@ -378,7 +424,7 @@ function LavaFacilShell() {
                     type="button"
                     onClick={() => setDismissConfigNotice(true)}
                     aria-label="Dispensar aviso"
-                    className="shrink-0 rounded-lg p-1 hover:bg-amber-200/60 dark:hover:bg-amber-900/60"
+                    className="shrink-0 rounded-lg p-1 text-muted-foreground hover:text-foreground"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -387,13 +433,13 @@ function LavaFacilShell() {
 
               {isInitialLoading ? (
                 <div className="no-print space-y-4 py-2" aria-busy="true" aria-label="Carregando dados da nuvem">
-                  <div className="h-14 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-14 animate-pulse rounded-2xl bg-surface/80 border border-border" />
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                    <div className="h-24 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
-                    <div className="h-24 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
-                    <div className="hidden sm:block h-24 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-24 animate-pulse rounded-2xl bg-surface/80 border border-border" />
+                    <div className="h-24 animate-pulse rounded-2xl bg-surface/80 border border-border" />
+                    <div className="hidden sm:block h-24 animate-pulse rounded-2xl bg-surface/80 border border-border" />
                   </div>
-                  <div className="h-44 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-44 animate-pulse rounded-2xl bg-surface/80 border border-border" />
                 </div>
               ) : (
                 renderActiveScreen()
@@ -401,19 +447,19 @@ function LavaFacilShell() {
 
               {/* Admin-only subtle footer to reset demo data (apenas na empresa modelo) */}
               {isAdmin && currentUser?.empresaId === SEED_EMPRESA_A_ID && (
-                <footer className="no-print mt-8 border-t border-slate-200 pt-4 text-center dark:border-slate-800">
+                <footer className="no-print mt-8 border-t border-border pt-4 text-center">
                   {!confirmReset ? (
                     <button
                       type="button"
                       onClick={() => setConfirmReset(true)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       <span>Restaurar dados iniciais de exemplo</span>
                     </button>
                   ) : (
-                    <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900">
-                      <span className="text-slate-700 dark:text-slate-200">
+                    <div className="inline-flex items-center gap-2 rounded-xl border border-border bg-surface-glass px-3 py-1.5 text-xs">
+                      <span className="text-foreground">
                         Apagar edições e voltar ao início?
                       </span>
                       <button
@@ -422,14 +468,14 @@ function LavaFacilShell() {
                           resetDemoData();
                           setConfirmReset(false);
                         }}
-                        className="font-bold text-rose-600 hover:underline dark:text-rose-400"
+                        className="font-bold text-rose-400 hover:underline"
                       >
                         Sim, restaurar
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmReset(false)}
-                        className="font-semibold text-slate-500 hover:underline"
+                        className="font-semibold text-muted-foreground hover:underline"
                       >
                         Cancelar
                       </button>
@@ -442,7 +488,7 @@ function LavaFacilShell() {
           {/* Fixed Bottom Tab Navigation (Mobile only) */}
           <nav
             aria-label="Menu inferior"
-            className="no-print sticky bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden dark:border-slate-800 dark:bg-slate-900/95"
+            className="no-print sticky bottom-0 z-30 border-t border-border bg-surface-glass md:hidden"
           >
             <div
               className={`grid h-16 items-center ${
@@ -460,8 +506,8 @@ function LavaFacilShell() {
                     onClick={() => setActiveTab(item.id)}
                     className={`relative flex h-full min-h-[44px] flex-col items-center justify-center gap-1 transition-colors ${
                       active
-                        ? 'text-sky-600 dark:text-sky-400'
-                        : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                        ? 'text-primary'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     <div className="relative">
@@ -470,13 +516,13 @@ function LavaFacilShell() {
                         strokeWidth={active ? 2.4 : 2}
                       />
                       {isLockedEstoque ? (
-                        <span className="absolute -top-1.5 -right-3 flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 text-slate-950">
+                        <span className="absolute -top-1.5 -right-3 flex h-4 w-4 items-center justify-center rounded-full bg-accent text-slate-950">
                           <Lock className="h-2.5 w-2.5" />
                         </span>
                       ) : (
                         item.id === 'estoque' &&
                         lowStockCount > 0 && (
-                          <span className="font-mono-num absolute -top-1.5 -right-3 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                          <span className="font-kpi absolute -top-1.5 -right-3 text-[10px] font-bold text-accent">
                             {lowStockCount}
                           </span>
                         )
@@ -499,8 +545,8 @@ function LavaFacilShell() {
                   onClick={() => setSettingsOpen(true)}
                   className={`relative flex h-full min-h-[44px] flex-col items-center justify-center gap-1 transition-colors ${
                     settingsOpen
-                      ? 'text-sky-600 dark:text-sky-400'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                      ? 'text-primary'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   <Settings
@@ -537,14 +583,16 @@ function LavaFacilShell() {
           key={toast.id}
           role="status"
           aria-live="polite"
-          className="fixed top-4 right-4 left-4 z-50 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-xl dark:border-slate-200 dark:bg-white dark:text-slate-950"
+          className="fixed top-4 right-4 left-4 z-50 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-xl border border-primary/35 bg-surface-glass px-4 py-3 text-sm font-semibold text-foreground shadow-[0_16px_40px_-10px_rgba(0,0,0,0.65)]"
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <CheckCircle2
               className={`h-4.5 w-4.5 shrink-0 ${
                 toast.tone === 'warning'
-                  ? 'text-amber-400 dark:text-amber-600'
-                  : 'text-emerald-400 dark:text-emerald-600'
+                  ? 'text-accent'
+                  : toast.tone === 'info'
+                  ? 'text-primary'
+                  : 'text-emerald-400'
               }`}
             />
             <span className="truncate">{toast.text}</span>
@@ -553,7 +601,7 @@ function LavaFacilShell() {
             type="button"
             onClick={dismissToast}
             aria-label="Fechar aviso"
-            className="shrink-0 opacity-70 hover:opacity-100"
+            className="shrink-0 text-muted-foreground hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </button>

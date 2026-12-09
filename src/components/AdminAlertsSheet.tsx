@@ -49,7 +49,7 @@ function getPendingStageMeta(status: WashStatus): {
       label: 'Não iniciou a lavagem',
       timerPrefix: 'sem iniciar',
       toneClasses:
-        'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200',
+        'border-accent/40 bg-accent/15 text-amber-800 dark:text-accent',
     };
   }
   if (status === 'Lavando') {
@@ -57,14 +57,14 @@ function getPendingStageMeta(status: WashStatus): {
       label: 'Não marcou como pronto',
       timerPrefix: 'em lavagem',
       toneClasses:
-        'border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-200',
+        'border-primary/35 bg-primary/12 text-sky-800 dark:text-primary',
     };
   }
   return {
     label: 'Não concluiu/recebeu',
     timerPrefix: 'aguardando recebimento',
     toneClasses:
-      'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200',
+      'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300',
   };
 }
 
@@ -231,12 +231,12 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
     return (
       <div
         key={order.id}
-        className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900"
+        className="luxury-card rounded-xl p-3.5"
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono-num rounded-md border border-slate-300 bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+              <span className="font-kpi rounded-md border border-border bg-background/75 px-2 py-0.5 text-xs font-bold text-foreground">
                 {plateFmt}
               </span>
               <span
@@ -253,17 +253,17 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
               </span>
             </div>
 
-            <p className="mt-1.5 text-sm font-bold text-slate-900 dark:text-white">
+            <p className="mt-1.5 text-sm font-bold text-foreground">
               {modelName}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-muted-foreground">
               {order.serviceType}
             </p>
           </div>
 
           <div className="shrink-0 text-right">
-            <span className="font-mono-num inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-xs font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-100">
-              <Clock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+            <span className="font-kpi inline-flex items-center gap-1 rounded-lg border border-border bg-background/70 px-2 py-1 text-xs font-bold text-foreground">
+              <Clock className="h-3.5 w-3.5 text-amber-600 dark:text-accent" />
               <span>
                 Há {elapsed} {stageMeta.timerPrefix}
               </span>
@@ -271,14 +271,14 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
           </div>
         </div>
 
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
           {showOwnerChip ? (
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
-              <UserCheck className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground/90">
+              <UserCheck className="h-3.5 w-3.5 text-sky-600 dark:text-primary" />
               <span>{resolveOwnerName(order.staffId)}</span>
             </div>
           ) : (
-            <span className="text-[11px] font-medium text-slate-400">
+            <span className="text-[11px] font-medium text-muted-foreground">
               Etapa: {order.status}
             </span>
           )}
@@ -287,7 +287,7 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
             <button
               type="button"
               onClick={() => handleQuickRemind(order)}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-2.5 text-xs font-bold text-sky-800 transition-colors hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/12 px-2.5 text-xs font-bold text-sky-800 transition-colors hover:bg-primary/20 dark:text-primary"
             >
               <MessageSquarePlus className="h-3.5 w-3.5" />
               <span>Cobrar / Enviar recado</span>
@@ -308,27 +308,27 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
       <div className="space-y-5">
         {/* Bottleneck summary strip */}
         <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 text-center dark:border-amber-900/60 dark:bg-amber-950/30">
-            <p className="font-mono-num text-xl font-extrabold text-amber-800 dark:text-amber-300">
+          <div className="rounded-xl border border-accent/40 bg-accent/12 p-2.5 text-center">
+            <p className="font-kpi text-xl font-extrabold text-amber-800 dark:text-accent">
               {waitingCount}
             </p>
-            <p className="text-[11px] font-semibold text-amber-900/80 dark:text-amber-200/80">
+            <p className="text-[11px] font-semibold text-amber-900/80 dark:text-accent/85">
               Sem iniciar
             </p>
           </div>
-          <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-2.5 text-center dark:border-sky-900/60 dark:bg-sky-950/30">
-            <p className="font-mono-num text-xl font-extrabold text-sky-800 dark:text-sky-300">
+          <div className="rounded-xl border border-primary/35 bg-primary/12 p-2.5 text-center">
+            <p className="font-kpi text-xl font-extrabold text-sky-800 dark:text-primary">
               {washingCount}
             </p>
-            <p className="text-[11px] font-semibold text-sky-900/80 dark:text-sky-200/80">
+            <p className="text-[11px] font-semibold text-sky-900/80 dark:text-primary/85">
               Em lavagem
             </p>
           </div>
-          <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-2.5 text-center dark:border-rose-900/60 dark:bg-rose-950/30">
-            <p className="font-mono-num text-xl font-extrabold text-rose-800 dark:text-rose-300">
+          <div className="rounded-xl border border-rose-500/35 bg-rose-500/12 p-2.5 text-center">
+            <p className="font-kpi text-xl font-extrabold text-rose-700 dark:text-rose-300">
               {readyCount}
             </p>
-            <p className="text-[11px] font-semibold text-rose-900/80 dark:text-rose-200/80">
+            <p className="text-[11px] font-semibold text-rose-800/80 dark:text-rose-300/85">
               Sem receber
             </p>
           </div>
@@ -337,19 +337,19 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
         {/* Group Mode + Employee Filter */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
-              <BellRing className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+            <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+              <BellRing className="h-3.5 w-3.5 text-amber-600 dark:text-accent" />
               <span>Serviços pendentes da equipe</span>
             </span>
 
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+            <div className="inline-flex rounded-lg border border-border bg-background/65 p-0.5">
               <button
                 type="button"
                 onClick={() => setGroupMode('atraso')}
                 className={`rounded-md px-2 py-1 text-[11px] font-bold transition-colors ${
                   groupMode === 'atraso'
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-300'
+                    ? 'bg-primary text-white dark:text-slate-950'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Mais atrasados
@@ -359,8 +359,8 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
                 onClick={() => setGroupMode('funcionario')}
                 className={`rounded-md px-2 py-1 text-[11px] font-bold transition-colors ${
                   groupMode === 'funcionario'
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-300'
+                    ? 'bg-primary text-white dark:text-slate-950'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Por funcionário
@@ -373,10 +373,10 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
               <button
                 type="button"
                 onClick={() => setStaffFilter('todos')}
-                className={`min-h-[34px] shrink-0 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border px-2.5 text-xs font-bold transition-colors ${
                   staffFilter === 'todos'
-                    ? 'border-slate-900 bg-slate-900 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
-                    : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'border-primary bg-primary text-white dark:text-slate-950'
+                    : 'border-border bg-background/60 text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Todos ({openOrders.length})
@@ -386,10 +386,10 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
                   key={opt.id}
                   type="button"
                   onClick={() => setStaffFilter(opt.id)}
-                  className={`min-h-[34px] shrink-0 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                  className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border px-2.5 text-xs font-bold transition-colors ${
                     staffFilter === opt.id
-                      ? 'border-slate-900 bg-slate-900 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
-                      : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                      ? 'border-primary bg-primary text-white dark:text-slate-950'
+                      : 'border-border bg-background/60 text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {opt.label.split(' ')[0]} ({opt.count})
@@ -400,11 +400,11 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
 
           {/* Open alerts list */}
           {filteredOrders.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center dark:border-slate-700 dark:bg-slate-800/40">
-              <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+            <div className="luxury-card rounded-xl border-dashed p-6 text-center">
+              <p className="text-sm font-bold text-foreground">
                 Nenhum serviço pendente no momento!
               </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-muted-foreground">
                 Todos os atendimentos já foram finalizados e recebidos.
               </p>
             </div>
@@ -416,12 +416,12 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
             <div className="space-y-4">
               {groupedOrders.map((group) => (
                 <div key={group.ownerId} className="space-y-2">
-                  <div className="flex items-center justify-between rounded-lg bg-slate-100 px-3 py-1.5 dark:bg-slate-800">
-                    <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
-                      <Users className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-background/70 px-3 py-1.5">
+                    <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                      <Users className="h-3.5 w-3.5 text-sky-600 dark:text-primary" />
                       <span>{group.ownerName}</span>
                     </span>
-                    <span className="font-mono-num text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    <span className="font-kpi text-[11px] font-bold text-muted-foreground">
                       {group.items.length} em aberto
                     </span>
                   </div>
@@ -440,21 +440,21 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
         <form
           ref={composerRef}
           onSubmit={handleSend}
-          className="space-y-3 rounded-2xl border border-sky-200 bg-sky-50/60 p-4 dark:border-sky-900 dark:bg-sky-950/25"
+          className="space-y-3 rounded-2xl border border-primary/35 bg-primary/10 p-4"
         >
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-            <Send className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+          <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+            <Send className="h-4 w-4 text-sky-600 dark:text-primary" />
             <span>Enviar mensagem para o funcionário</span>
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <label className="mb-1 block text-xs font-semibold text-muted-foreground">
               Funcionário destinatário
             </label>
             <select
               value={recipientId}
               onChange={(e) => setRecipientId(e.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="luxury-input min-h-[44px] w-full rounded-xl px-3 text-sm font-semibold"
             >
               {state.staff.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -465,7 +465,7 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <label className="mb-1 block text-xs font-semibold text-muted-foreground">
               Recado rápido
             </label>
             <textarea
@@ -474,14 +474,14 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
               value={messageText}
               onChange={(e) => setMessageText(e.target.value)}
               placeholder="Ex.: João, prioridade no HB20 placa ABC1D23 que o cliente já está chegando!"
-              className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="luxury-input w-full rounded-xl p-3 text-sm"
             />
           </div>
 
           <button
             type="submit"
             disabled={!recipientId || !messageText.trim()}
-            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-sky-500 dark:text-slate-950"
+            className="btn-electric flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
             <span>Enviar Mensagem</span>
@@ -490,8 +490,8 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
 
         {/* Recent Sent Messages History */}
         {(state.staffMessages || []).length > 0 && (
-          <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-800">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <div className="space-y-2 border-t border-border pt-4">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               Mensagens enviadas recentemente
             </h3>
             <div className="space-y-2">
@@ -504,17 +504,17 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
                 return (
                   <div
                     key={msg.id}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900"
+                    className="luxury-card rounded-xl px-3 py-2.5 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-slate-800 dark:text-slate-100">
+                      <span className="font-bold text-foreground">
                         Para: {rec?.name || 'Funcionário'} · {sentTime}
                       </span>
                       <span
                         className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
                           msg.readAt || msg.lida
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                            : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-accent/15 text-amber-800 dark:text-accent'
                         }`}
                       >
                         {msg.readAt || msg.lida ? (
@@ -527,7 +527,7 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
                         )}
                       </span>
                     </div>
-                    <p className="mt-1 text-slate-600 dark:text-slate-300">
+                    <p className="mt-1 text-muted-foreground">
                       {msg.text}
                     </p>
                   </div>

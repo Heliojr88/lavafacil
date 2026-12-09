@@ -20,6 +20,10 @@ import {
 import {
   AdminProfile,
   AppTab,
+  AssinaturaGateway,
+  AssinaturaHistoricoItem,
+  AssinaturaMetodo,
+  AssinaturaStatusPagamento,
   AuthSession,
   AuthenticatedUser,
   Customer,
@@ -112,7 +116,7 @@ const STORAGE_KEY_PREFIX = 'lavafacil_tenant_v2_';
 const EMPRESAS_STORAGE_KEY = 'lavafacil_empresas_v2';
 const LOCAL_ADMINS_STORAGE_KEY = 'lavafacil_local_admins_v2';
 const SESSION_KEY = 'lavafacil_session_v2';
-const THEME_KEY = 'lavafacil_theme_v1';
+const THEME_KEY = 'lavafacil_theme_v2';
 const PLATFORM_ANNOUNCEMENT_KEY = 'lavafacil_platform_announcement_v1';
 
 export type ThemeMode = 'light' | 'dark';
@@ -132,6 +136,7 @@ interface RegisterEmpresaPayload {
   username: string;
   password: string;
   plano: string;
+  assinaturaMetodo?: AssinaturaMetodo;
 }
 
 interface RegisterAndWashPayload {
@@ -209,9 +214,24 @@ interface LavaFacilContextValue {
   updateEmpresaPlan: (empresaId: string, plano: EmpresaPlan) => Promise<void>;
   updateEmpresaBilling: (
     empresaId: string,
-    params: { dueDate?: string; internalNotes?: string }
+    params: {
+      dueDate?: string;
+      internalNotes?: string;
+      assinaturaStatusPagamento?: AssinaturaStatusPagamento;
+      assinaturaMetodo?: AssinaturaMetodo;
+      assinaturaGateway?: AssinaturaGateway;
+      assinaturaIdExterno?: string;
+    }
   ) => Promise<void>;
-  renewEmpresa30Days: (empresaId: string) => Promise<void>;
+  renewEmpresa30Days: (
+    empresaId: string,
+    options?: {
+      assinaturaMetodo?: AssinaturaMetodo;
+      assinaturaGateway?: AssinaturaGateway;
+      assinaturaIdExterno?: string;
+      observacao?: string;
+    }
+  ) => Promise<void>;
   updateEmpresaDetails: (
     empresaId: string,
     params: {
@@ -519,9 +539,9 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem(THEME_KEY);
-      return saved === 'dark' ? 'dark' : 'light';
+      return saved === 'light' ? 'light' : 'dark';
     } catch {
-      return 'light';
+      return 'dark';
     }
   });
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -1356,6 +1376,14 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       const authEmail = usernameToFirebaseEmail(cleanUser);
       const normalizedPlano = normalizeEmpresaPlan(payload.plano);
 
+      const resolvedMetodo: AssinaturaMetodo =
+        payload.assinaturaMetodo === 'cartao_credito' ||
+        payload.assinaturaMetodo === 'boleto' ||
+        payload.assinaturaMetodo === 'manual' ||
+        payload.assinaturaMetodo === 'pix'
+          ? payload.assinaturaMetodo
+          : 'pix';
+
       if (isFirebaseConfigured && auth) {
         isSigningUpRef.current = true;
         try {
@@ -1378,6 +1406,12 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
             ownerUid,
             createdAt: now,
             dueDate,
+            assinaturaStatusPagamento: 'pendente',
+            assinaturaMetodo: resolvedMetodo,
+            assinaturaGateway: 'manual',
+            assinaturaIdExterno: '',
+            assinaturaProximoVencimento: dueDate,
+            historicoAssinatura: [],
           };
           const novoAdmin: AdminProfile = {
             id: ownerUid,
@@ -1455,6 +1489,12 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         ownerUid,
         createdAt: now,
         dueDate,
+        assinaturaStatusPagamento: 'pendente',
+        assinaturaMetodo: resolvedMetodo,
+        assinaturaGateway: 'manual',
+        assinaturaIdExterno: '',
+        assinaturaProximoVencimento: dueDate,
+        historicoAssinatura: [],
       };
       const novoAdmin: AdminProfile = {
         id: ownerUid,
@@ -1563,34 +1603,73 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
   const updateEmpresaBilling = useCallback(
     async (
       empresaId: string,
-      params: { dueDate?: string; internalNotes?: string }
+      params: {
+        dueDate?: string;
+        internalNotes?: string;
+        assinaturaStatusPagamento?: AssinaturaStatusPagamento;
+        assinaturaMetodo?: AssinaturaMetodo;
+        assinaturaGateway?: AssinaturaGateway;
+        assinaturaIdExterno?: string;
+      }
     ) => {
       if (!isSuperAdmin) return;
       const target = empresas.find((e) => e.id === empresaId);
       if (!target) return;
+      const nextDueDate =
+        params.dueDate !== undefined
+          ? params.dueDate.trim() || undefined
+          : target.dueDate;
       const updated: EmpresaRecord = {
         ...target,
-        dueDate: params.dueDate?.trim() || undefined,
-        internalNotes: params.internalNotes?.trim() || undefined,
+        dueDate: nextDueDate,
+        assinaturaProximoVencimento: nextDueDate,
+        internalNotes:
+          params.internalNotes !== undefined
+            ? params.internalNotes.trim() || undefined
+            : target.internalNotes,
+        assinaturaStatusPagamento:
+          params.assinaturaStatusPagamento ??
+          target.assinaturaStatusPagamento ??
+          'pendente',
+        assinaturaMetodo:
+          params.assinaturaMetodo !== undefined
+            ? params.assinaturaMetodo
+            : target.assinaturaMetodo ?? 'manual',
+        assinaturaGateway:
+          params.assinaturaGateway ?? target.assinaturaGateway ?? 'manual',
+        assinaturaIdExterno:
+          params.assinaturaIdExterno !== undefined
+            ? params.assinaturaIdExterno.trim().slice(0, 120)
+            : target.assinaturaIdExterno ?? '',
       };
       setEmpresas((prev) =>
         prev.map((e) => (e.id === empresaId ? updated : e))
       );
       await updateEmpresaInFirestore(updated);
-      showToast('Informações de assinatura salvas!');
+      showToast('Informações de assinatura e cobrança salvas!');
     },
     [isSuperAdmin, empresas, showToast]
   );
 
   const renewEmpresa30Days = useCallback(
-    async (empresaId: string) => {
+    async (
+      empresaId: string,
+      options?: {
+        assinaturaMetodo?: AssinaturaMetodo;
+        assinaturaGateway?: AssinaturaGateway;
+        assinaturaIdExterno?: string;
+        observacao?: string;
+      }
+    ) => {
       if (!isSuperAdmin) return;
       const target = empresas.find((e) => e.id === empresaId);
       if (!target) return;
 
+      const baseDateSource =
+        target.assinaturaProximoVencimento || target.dueDate;
       let baseDate = new Date();
-      if (target.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(target.dueDate)) {
-        const [y, m, d] = target.dueDate.split('-').map(Number);
+      if (baseDateSource && /^\d{4}-\d{2}-\d{2}$/.test(baseDateSource)) {
+        const [y, m, d] = baseDateSource.split('-').map(Number);
         baseDate = new Date(y, m - 1, d);
       }
       baseDate.setDate(baseDate.getDate() + 30);
@@ -1599,35 +1678,71 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       const dd = String(baseDate.getDate()).padStart(2, '0');
       const nextDueDate = `${yyyy}-${mm}-${dd}`;
 
+      const nowIso = new Date().toISOString();
       const normalizedPlano = normalizeEmpresaPlan(target.plano);
+      const amount = getEmpresaPlanNumericPrice(normalizedPlano);
+      const resolvedMetodo: AssinaturaMetodo =
+        options?.assinaturaMetodo ?? target.assinaturaMetodo ?? 'manual';
+      const resolvedGateway: AssinaturaGateway =
+        options?.assinaturaGateway ?? target.assinaturaGateway ?? 'manual';
+      const resolvedIdExterno =
+        options?.assinaturaIdExterno !== undefined
+          ? options.assinaturaIdExterno.trim().slice(0, 120)
+          : (target.assinaturaIdExterno ?? '').trim();
+      const observacao =
+        options?.observacao?.trim() || 'Pagamento confirmado (+30 dias)';
+
       const paymentRecord: EmpresaPaymentRecord = {
         id: `pay_${Date.now()}`,
-        paidAt: new Date().toISOString(),
+        paidAt: nowIso,
         plan: normalizedPlano,
-        amount: getEmpresaPlanNumericPrice(normalizedPlano),
+        amount,
         daysAdded: 30,
         newDueDate: nextDueDate,
-        note: 'Renovação rápida (+30 dias)',
+        note: observacao,
+      };
+
+      const assinaturaItem: AssinaturaHistoricoItem = {
+        id: `subpay_${Date.now()}`,
+        dataPagamento: nowIso,
+        valor: amount,
+        metodo: resolvedMetodo || 'manual',
+        idExterno: resolvedIdExterno || undefined,
+        plano: normalizedPlano,
+        observacao,
+        registradoPor: currentUser?.name || 'Super Administrador',
       };
 
       const updated: EmpresaRecord = {
         ...target,
         status: 'ativo',
         ativo: true,
-        approvedAt: target.approvedAt || new Date().toISOString(),
+        approvedAt: target.approvedAt || nowIso,
         dueDate: nextDueDate,
+        assinaturaStatusPagamento: 'pago',
+        assinaturaMetodo: resolvedMetodo,
+        assinaturaGateway: resolvedGateway,
+        assinaturaIdExterno: resolvedIdExterno,
+        assinaturaUltimoPagamentoEm: nowIso,
+        assinaturaProximoVencimento: nextDueDate,
         paymentHistory: [paymentRecord, ...(target.paymentHistory || [])].slice(
           0,
           50
         ),
+        historicoAssinatura: [
+          assinaturaItem,
+          ...(target.historicoAssinatura || []),
+        ].slice(0, 50),
       };
       setEmpresas((prev) =>
         prev.map((e) => (e.id === empresaId ? updated : e))
       );
       await updateEmpresaInFirestore(updated);
-      showToast(`Mensalidade de ${target.nomeFantasia} renovada (+30 dias)!`);
+      showToast(
+        `Pagamento de ${target.nomeFantasia} confirmado e renovado (+30 dias)!`
+      );
     },
-    [isSuperAdmin, empresas, showToast]
+    [isSuperAdmin, empresas, currentUser?.name, showToast]
   );
 
   const updateEmpresaDetails = useCallback(

@@ -112,6 +112,44 @@ export function empresaToDoc(empresa: EmpresaRecord) {
       )
     : undefined;
 
+  const assinaturaHistorico = Array.isArray(empresa.historicoAssinatura)
+    ? empresa.historicoAssinatura.slice(0, 50).map((item) =>
+        cleanFirestorePayload({
+          id: item.id,
+          dataPagamento: item.dataPagamento,
+          valor: Number(item.valor) || 0,
+          metodo: item.metodo || 'manual',
+          idExterno: item.idExterno ? String(item.idExterno).slice(0, 120) : undefined,
+          plano: normalizeEmpresaPlan(item.plano),
+          observacao: item.observacao ? String(item.observacao).slice(0, 240) : undefined,
+          registradoPor: item.registradoPor ? String(item.registradoPor).slice(0, 120) : undefined,
+        })
+      )
+    : [];
+
+  const statusPagamento =
+    empresa.assinaturaStatusPagamento === 'pago' ||
+    empresa.assinaturaStatusPagamento === 'atrasado' ||
+    empresa.assinaturaStatusPagamento === 'isento'
+      ? empresa.assinaturaStatusPagamento
+      : 'pendente';
+
+  const metodo =
+    empresa.assinaturaMetodo === 'pix' ||
+    empresa.assinaturaMetodo === 'cartao_credito' ||
+    empresa.assinaturaMetodo === 'boleto' ||
+    empresa.assinaturaMetodo === 'manual' ||
+    empresa.assinaturaMetodo === ''
+      ? empresa.assinaturaMetodo
+      : 'manual';
+
+  const gateway =
+    empresa.assinaturaGateway === 'asaas' ||
+    empresa.assinaturaGateway === 'mercadopago' ||
+    empresa.assinaturaGateway === 'stripe'
+      ? empresa.assinaturaGateway
+      : 'manual';
+
   return cleanFirestorePayload({
     id: empresa.id,
     nomeFantasia: empresa.nomeFantasia || 'Lava-Jato',
@@ -128,6 +166,17 @@ export function empresaToDoc(empresa: EmpresaRecord) {
     dueDate: empresa.dueDate || undefined,
     internalNotes: empresa.internalNotes || undefined,
     paymentHistory: history,
+    assinaturaStatusPagamento: statusPagamento,
+    assinaturaMetodo: metodo,
+    assinaturaGateway: gateway,
+    assinaturaIdExterno:
+      typeof empresa.assinaturaIdExterno === 'string'
+        ? empresa.assinaturaIdExterno.slice(0, 120)
+        : '',
+    assinaturaUltimoPagamentoEm: empresa.assinaturaUltimoPagamentoEm || undefined,
+    assinaturaProximoVencimento:
+      empresa.assinaturaProximoVencimento || empresa.dueDate || undefined,
+    historicoAssinatura: assinaturaHistorico,
   });
 }
 
@@ -154,6 +203,38 @@ export function parseEmpresaSnapshot(
       note: entry.note ? String(entry.note) : undefined,
     }));
 
+  const rawAssinaturaHist = Array.isArray(d.historicoAssinatura) ? d.historicoAssinatura : [];
+  const historicoAssinatura = rawAssinaturaHist
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .map((entry, idx) => ({
+      id: String(entry.id || `subpay-${idx}`),
+      dataPagamento: String(entry.dataPagamento || new Date().toISOString()),
+      valor: Number(entry.valor) || 0,
+      metodo: (['pix', 'cartao_credito', 'boleto', 'manual', ''].includes(String(entry.metodo))
+        ? String(entry.metodo)
+        : 'manual') as EmpresaRecord['assinaturaMetodo'] & string,
+      idExterno: entry.idExterno ? String(entry.idExterno) : undefined,
+      plano: normalizeEmpresaPlan(entry.plano ? String(entry.plano) : undefined),
+      observacao: entry.observacao ? String(entry.observacao) : undefined,
+      registradoPor: entry.registradoPor ? String(entry.registradoPor) : undefined,
+    }));
+
+  const rawSubStatus = String(d.assinaturaStatusPagamento || 'pendente');
+  const assinaturaStatusPagamento =
+    rawSubStatus === 'pago' || rawSubStatus === 'atrasado' || rawSubStatus === 'isento'
+      ? rawSubStatus
+      : 'pendente';
+
+  const rawMetodo = typeof d.assinaturaMetodo === 'string' ? d.assinaturaMetodo : 'manual';
+  const assinaturaMetodo = ['pix', 'cartao_credito', 'boleto', 'manual', ''].includes(rawMetodo)
+    ? (rawMetodo as EmpresaRecord['assinaturaMetodo'])
+    : 'manual';
+
+  const rawGateway = typeof d.assinaturaGateway === 'string' ? d.assinaturaGateway : 'manual';
+  const assinaturaGateway = ['manual', 'asaas', 'mercadopago', 'stripe'].includes(rawGateway)
+    ? (rawGateway as EmpresaRecord['assinaturaGateway'])
+    : 'manual';
+
   return {
     id: String(d.id || docId),
     nomeFantasia: String(d.nomeFantasia || 'Lava-Jato'),
@@ -170,6 +251,19 @@ export function parseEmpresaSnapshot(
     dueDate: d.dueDate ? String(d.dueDate) : undefined,
     internalNotes: d.internalNotes ? String(d.internalNotes) : undefined,
     paymentHistory: paymentHistory.length > 0 ? paymentHistory : undefined,
+    assinaturaStatusPagamento,
+    assinaturaMetodo,
+    assinaturaGateway,
+    assinaturaIdExterno: typeof d.assinaturaIdExterno === 'string' ? d.assinaturaIdExterno : '',
+    assinaturaUltimoPagamentoEm: d.assinaturaUltimoPagamentoEm
+      ? String(d.assinaturaUltimoPagamentoEm)
+      : undefined,
+    assinaturaProximoVencimento: d.assinaturaProximoVencimento
+      ? String(d.assinaturaProximoVencimento)
+      : d.dueDate
+      ? String(d.dueDate)
+      : undefined,
+    historicoAssinatura: historicoAssinatura.length > 0 ? historicoAssinatura : undefined,
   };
 }
 

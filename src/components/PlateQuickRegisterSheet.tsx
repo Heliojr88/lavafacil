@@ -186,12 +186,12 @@ export function PlateQuickRegisterSheet({
                 if (num < step) setStep(num);
               }}
               disabled={num > step}
-              className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-semibold transition-colors ${
+              className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-bold transition-all whitespace-nowrap ${
                 isActive
-                  ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
+                  ? 'border-primary bg-primary text-white shadow-sm dark:text-slate-950'
                   : isDone
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300'
-                    : 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-500'
+                    ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                    : 'border-border bg-background/50 text-muted-foreground opacity-65'
               }`}
             >
               {isDone ? <Check className="h-3.5 w-3.5" /> : <Icon className="h-3.5 w-3.5" />}
@@ -204,7 +204,7 @@ export function PlateQuickRegisterSheet({
       {step === 1 && (
         <form onSubmit={handleNextFromStep1} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <label className="mb-1.5 block text-sm font-semibold text-foreground">
               Nome *
             </label>
             <input
@@ -214,12 +214,12 @@ export function PlateQuickRegisterSheet({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ex: João Paulo Oliveira"
-              className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-sky-400"
+              className="luxury-input w-full min-h-[48px] rounded-xl px-4 text-base"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <label className="mb-1.5 block text-sm font-semibold text-foreground">
               WhatsApp / telefone
             </label>
             <input
@@ -227,13 +227,13 @@ export function PlateQuickRegisterSheet({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="(11) 99999-8888"
-              className="font-mono-num w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-sky-400"
+              className="luxury-input font-kpi w-full min-h-[48px] rounded-xl px-4 text-base"
             />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 CPF (opcional)
               </label>
               <input
@@ -241,12 +241,12 @@ export function PlateQuickRegisterSheet({
                 value={cpf}
                 onChange={(e) => setCpf(e.target.value)}
                 placeholder="000.000.000-00"
-                className="font-mono-num w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-sky-400"
+                className="luxury-input font-kpi w-full min-h-[48px] rounded-xl px-4 text-base"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 E-mail (opcional)
               </label>
               <input
@@ -254,7 +254,7 @@ export function PlateQuickRegisterSheet({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="cliente@email.com"
-                className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-sky-400"
+                className="luxury-input w-full min-h-[48px] rounded-xl px-4 text-base"
               />
             </div>
           </div>
@@ -262,7 +262,7 @@ export function PlateQuickRegisterSheet({
           <div className="pt-2">
             <button
               type="submit"
-              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-5 text-base font-bold text-white transition-colors hover:bg-sky-700 active:scale-[0.99] dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+              className="btn-electric flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl px-5 text-base whitespace-nowrap"
             >
               <span>Continuar para o Carro</span>
               <ArrowRight className="h-5 w-5" />
@@ -274,7 +274,7 @@ export function PlateQuickRegisterSheet({
       {step === 2 && (
         <form onSubmit={handleNextFromStep2} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <label className="mb-1.5 block text-sm font-semibold text-foreground">
               Placa do veículo *
             </label>
             <input
@@ -284,12 +284,12 @@ export function PlateQuickRegisterSheet({
               value={plate}
               onChange={(e) => setPlate(normalizePlate(e.target.value))}
               placeholder="ABC1D23"
-              className="font-mono-num w-full min-h-[52px] rounded-xl border-2 border-slate-300 bg-slate-50 px-4 text-xl font-bold uppercase tracking-widest text-slate-900 focus:border-sky-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="luxury-input font-kpi w-full min-h-[52px] rounded-xl px-4 text-xl font-extrabold uppercase tracking-widest"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <label className="mb-1.5 block text-sm font-semibold text-foreground">
               Modelo *
             </label>
             <input
@@ -299,12 +299,12 @@ export function PlateQuickRegisterSheet({
               value={model}
               onChange={(e) => setModel(e.target.value)}
               placeholder="Ex: Onix, HB20, Corolla, Strada..."
-              className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="luxury-input w-full min-h-[48px] rounded-xl px-4 text-base"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <label className="mb-1.5 block text-sm font-semibold text-foreground">
               Cor (opcional)
             </label>
             <div className="mb-2 grid grid-cols-3 gap-2">
@@ -313,10 +313,10 @@ export function PlateQuickRegisterSheet({
                   key={c}
                   type="button"
                   onClick={() => setColor(c)}
-                  className={`min-h-[42px] rounded-xl border px-3 text-sm font-medium transition-colors ${
+                  className={`min-h-[42px] rounded-xl border px-3 text-sm font-semibold transition-colors ${
                     color === c
-                      ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                      ? 'border-primary bg-primary text-white dark:text-slate-950'
+                      : 'border-border bg-background/60 text-foreground hover:border-primary/40'
                   }`}
                 >
                   {c}
@@ -328,7 +328,7 @@ export function PlateQuickRegisterSheet({
               value={color}
               onChange={(e) => setColor(e.target.value)}
               placeholder="Ou digite outra cor"
-              className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="luxury-input w-full min-h-[44px] rounded-xl px-4 text-sm"
             />
           </div>
 
@@ -336,14 +336,14 @@ export function PlateQuickRegisterSheet({
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-xl border border-border bg-background/60 px-4 text-sm font-semibold text-foreground hover:border-primary/40"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Voltar</span>
             </button>
             <button
               type="submit"
-              className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl bg-sky-600 px-5 text-base font-bold text-white transition-colors hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+              className="btn-electric flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl px-5 text-base whitespace-nowrap"
             >
               <span>Escolher Serviço</span>
               <ArrowRight className="h-5 w-5" />
@@ -354,23 +354,23 @@ export function PlateQuickRegisterSheet({
 
       {step === 3 && (
         <form onSubmit={handleFinish} className="space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3 text-sm dark:border-slate-800">
+          <div className="flex items-center justify-between border-b border-border pb-3 text-sm">
             <div>
-              <span className="font-mono-num font-bold text-slate-900 dark:text-white">
+              <span className="font-kpi font-bold text-foreground">
                 {formatPlateDisplay(plate)}
               </span>
-              <span className="mx-2 text-slate-400">·</span>
-              <span className="text-slate-600 dark:text-slate-300">{model}</span>
+              <span className="mx-2 text-muted-foreground">·</span>
+              <span className="text-muted-foreground">{model}</span>
             </div>
-            <span className="text-slate-500 dark:text-slate-400">{name.split(' ')[0]}</span>
+            <span className="text-muted-foreground">{name.split(' ')[0]}</span>
           </div>
 
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
-              <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="text-sm font-semibold text-foreground">
                 Serviços (pode marcar mais de um)
               </label>
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-medium text-muted-foreground">
                 {selectedServices.length} selecionado{selectedServices.length === 1 ? '' : 's'}
               </span>
             </div>
@@ -382,10 +382,10 @@ export function PlateQuickRegisterSheet({
                     key={item.id}
                     type="button"
                     onClick={() => handleToggleService(item.id)}
-                    className={`flex min-h-[78px] flex-col items-start justify-between rounded-xl border p-3 text-left transition-colors ${
+                    className={`flex min-h-[78px] flex-col items-start justify-between rounded-xl border p-3 text-left transition-all ${
                       selected
-                        ? 'border-sky-600 bg-sky-50 text-sky-950 ring-2 ring-sky-600/20 dark:border-sky-400 dark:bg-sky-950/60 dark:text-white'
-                        : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-800/80'
+                        ? 'border-primary bg-primary/12 text-foreground ring-2 ring-primary/25'
+                        : 'border-border bg-background/60 text-foreground hover:border-primary/40'
                     }`}
                   >
                     <div className="flex w-full items-start justify-between gap-1.5">
@@ -393,14 +393,14 @@ export function PlateQuickRegisterSheet({
                       <span
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-xs ${
                           selected
-                            ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-400 dark:bg-sky-400 dark:text-slate-950'
-                            : 'border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900'
+                            ? 'border-primary bg-primary text-white dark:text-slate-950'
+                            : 'border-border bg-background'
                         }`}
                       >
                         {selected && <Check className="h-3.5 w-3.5" />}
                       </span>
                     </div>
-                    <span className="font-mono-num mt-1.5 text-sm font-bold text-sky-700 dark:text-sky-300">
+                    <span className="font-kpi mt-1.5 text-sm font-bold text-sky-700 dark:text-primary">
                       {formatCurrencyBRL(item.defaultPrice)}
                     </span>
                   </button>
@@ -408,14 +408,14 @@ export function PlateQuickRegisterSheet({
               })}
             </div>
             {selectedServices.length > 0 ? (
-              <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+              <p className="mt-2 text-xs text-muted-foreground">
                 Selecionados:{' '}
-                <strong className="text-slate-900 dark:text-white">
+                <strong className="text-foreground">
                   {selectedServices.map((s) => s.name).join(' + ')}
                 </strong>
               </p>
             ) : (
-              <p className="mt-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+              <p className="mt-2 text-xs font-medium text-amber-700 dark:text-accent">
                 Marque ao menos um serviço acima.
               </p>
             )}
@@ -423,7 +423,7 @@ export function PlateQuickRegisterSheet({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Valor cobrado (R$)
               </label>
               <input
@@ -433,18 +433,18 @@ export function PlateQuickRegisterSheet({
                 required
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
-                className="font-mono-num w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 text-lg font-bold text-slate-900 focus:border-sky-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input font-kpi w-full min-h-[48px] rounded-xl px-4 text-lg font-bold"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Quem vai lavar?
               </label>
               <select
                 value={staffId}
                 onChange={(e) => setStaffId(e.target.value)}
-                className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus:border-sky-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="luxury-input w-full min-h-[48px] rounded-xl px-3 text-sm font-medium"
               >
                 <option value="">Definir depois</option>
                 {state.staff.map((member) => (
@@ -460,7 +460,7 @@ export function PlateQuickRegisterSheet({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <label className="mb-1.5 block text-sm font-semibold text-foreground">
               Observação rápida (opcional)
             </label>
             <input
@@ -468,7 +468,7 @@ export function PlateQuickRegisterSheet({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Ex: Cuidado com som no porta-malas"
-              className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="luxury-input w-full min-h-[44px] rounded-xl px-4 text-sm"
             />
           </div>
 
@@ -476,14 +476,14 @@ export function PlateQuickRegisterSheet({
             <button
               type="button"
               onClick={() => setStep(2)}
-              className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-xl border border-border bg-background/60 px-4 text-sm font-semibold text-foreground hover:border-primary/40"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Voltar</span>
             </button>
             <button
               type="submit"
-              className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-base font-bold text-white transition-colors hover:bg-emerald-700 active:scale-[0.99] dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+              className="btn-luxury-primary flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl px-5 text-base whitespace-nowrap"
             >
               <Check className="h-5 w-5" />
               <span>Colocar no Pátio</span>

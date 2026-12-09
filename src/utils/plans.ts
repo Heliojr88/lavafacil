@@ -1,4 +1,9 @@
-import { EmpresaPlan } from '../types/lavafacil';
+import {
+  AssinaturaGateway,
+  AssinaturaMetodo,
+  AssinaturaStatusPagamento,
+  EmpresaPlan,
+} from '../types/lavafacil';
 
 export interface PlanDefinition {
   id: EmpresaPlan;
@@ -30,6 +35,83 @@ export const PLAN_LIST: PlanDefinition[] = [
   PLAN_CATALOG.patio_organizado,
   PLAN_CATALOG.gestao_total,
 ];
+
+export const ASSINATURA_STATUS_OPTIONS: {
+  id: AssinaturaStatusPagamento;
+  label: string;
+}[] = [
+  { id: 'pago', label: 'Pago' },
+  { id: 'pendente', label: 'Pendente' },
+  { id: 'atrasado', label: 'Atrasado' },
+  { id: 'isento', label: 'Isento' },
+];
+
+export const ASSINATURA_METODO_OPTIONS: {
+  id: Exclude<AssinaturaMetodo, ''>;
+  label: string;
+}[] = [
+  { id: 'pix', label: 'Pix' },
+  { id: 'cartao_credito', label: 'Cartão de Crédito' },
+  { id: 'boleto', label: 'Boleto' },
+  { id: 'manual', label: 'Manual' },
+];
+
+export const ASSINATURA_GATEWAY_OPTIONS: {
+  id: AssinaturaGateway;
+  label: string;
+}[] = [
+  { id: 'manual', label: 'Manual' },
+  { id: 'asaas', label: 'Asaas' },
+  { id: 'mercadopago', label: 'Mercado Pago' },
+  { id: 'stripe', label: 'Stripe' },
+];
+
+export function getAssinaturaStatusLabel(
+  status?: AssinaturaStatusPagamento | string
+): string {
+  switch (status) {
+    case 'pago':
+      return 'Pago';
+    case 'atrasado':
+      return 'Atrasado';
+    case 'isento':
+      return 'Isento';
+    default:
+      return 'Pendente';
+  }
+}
+
+export function getAssinaturaMetodoLabel(
+  metodo?: AssinaturaMetodo | string
+): string {
+  switch (metodo) {
+    case 'pix':
+      return 'Pix';
+    case 'cartao_credito':
+      return 'Cartão de Crédito';
+    case 'boleto':
+      return 'Boleto';
+    case 'manual':
+      return 'Manual';
+    default:
+      return 'Não informado';
+  }
+}
+
+export function getAssinaturaGatewayLabel(
+  gateway?: AssinaturaGateway | string
+): string {
+  switch (gateway) {
+    case 'asaas':
+      return 'Asaas';
+    case 'mercadopago':
+      return 'Mercado Pago';
+    case 'stripe':
+      return 'Stripe';
+    default:
+      return 'Manual';
+  }
+}
 
 export function normalizeEmpresaPlan(raw?: string | null): EmpresaPlan {
   if (!raw) return 'patio_organizado';

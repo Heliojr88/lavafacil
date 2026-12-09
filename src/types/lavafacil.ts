@@ -25,6 +25,21 @@ export interface PlatformAnnouncement {
   updatedBy?: string;
 }
 
+export type AssinaturaStatusPagamento = 'pago' | 'pendente' | 'atrasado' | 'isento';
+export type AssinaturaMetodo = 'pix' | 'cartao_credito' | 'boleto' | 'manual' | '';
+export type AssinaturaGateway = 'manual' | 'asaas' | 'mercadopago' | 'stripe';
+
+export interface AssinaturaHistoricoItem {
+  id: string;
+  dataPagamento: string;
+  valor: number;
+  metodo: AssinaturaMetodo;
+  idExterno?: string;
+  plano: EmpresaPlan;
+  observacao?: string;
+  registradoPor?: string;
+}
+
 export interface EmpresaRecord {
   id: string;
   nomeFantasia: string;
@@ -41,6 +56,13 @@ export interface EmpresaRecord {
   dueDate?: string;
   internalNotes?: string;
   paymentHistory?: EmpresaPaymentRecord[];
+  assinaturaStatusPagamento?: AssinaturaStatusPagamento;
+  assinaturaMetodo?: AssinaturaMetodo;
+  assinaturaGateway?: AssinaturaGateway;
+  assinaturaIdExterno?: string;
+  assinaturaUltimoPagamentoEm?: string;
+  assinaturaProximoVencimento?: string;
+  historicoAssinatura?: AssinaturaHistoricoItem[];
 }
 
 export type WashStatus = 'Aguardando' | 'Lavando' | 'Pronto' | 'Concluído';
