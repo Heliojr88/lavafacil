@@ -67,6 +67,9 @@ import {
   createSeedAdminBProfile,
   createSuperAdminCompanySeed,
   createSuperAdminSeed,
+  isSuperAdminEmail,
+  LEGACY_SUPER_ADMIN_EMAIL,
+  PRIMARY_SUPER_ADMIN_EMAIL,
   SEED_EMPRESA_A_ID,
   SEED_EMPRESA_B_ID,
   SEED_EMPRESA_C_ID,
@@ -74,6 +77,7 @@ import {
 } from '../data/seedData';
 import { DEFAULT_PAYMENT_FEES } from '../data/fipeCatalog';
 import { computeDueAtIsoFromYmd, normalizeEmpresaPlan } from '../utils/plans';
+import { IS_DEMO_MODE_ENABLED } from '../utils/appConfig';
 
 export const COL_EMPRESAS = 'empresas';
 export const COL_EMPRESA_CONFIG = 'empresa_config';
@@ -369,7 +373,10 @@ export function buildEmpresaConfigPayload(
   });
 }
 
-export function superAdminToUsuarioDoc(uid: string) {
+export function superAdminToUsuarioDoc(
+  uid: string,
+  options?: { mustChangePassword?: boolean }
+) {
   const seedSuper = createSuperAdminSeed();
   return cleanFirestorePayload({
     id: uid,
@@ -385,6 +392,7 @@ export function superAdminToUsuarioDoc(uid: string) {
     cargo: seedSuper.cargo,
     escala: 'Ativo',
     paymentNote: '',
+    mustChangePassword: options?.mustChangePassword ?? true,
   });
 }
 
@@ -905,9 +913,8 @@ function writeTenantSeedOperationalBatch(
 
 /**
  * Inicializa os dados SaaS padrão no Firebase Auth + Firestore:
- * - superadmin (`superadmin@lavafacil.app`)
- * - Empresa Modelo A (Ativa) com `admin` e equipe (`joao`, etc.)
- * - Empresa Modelo B (Aguardando Aprovação) com `adminb`
+ * - Super Admin (`hjdf1988@gmail.com` com troca obrigatória de senha no 1º acesso, mantendo compatibilidade com `superadmin@lavafacil.app`)
+ * - Em modo demonstração explícito (`IS_DEMO_MODE_ENABLED === true`), provisiona também empresas modelo
  */
 export async function inicializarDadosPadrao(
   currentUser?: User | null
@@ -915,18 +922,20 @@ export async function inicializarDadosPadrao(
   if (!db || !isFirebaseConfigured || !currentUser) return false;
 
   const existingUserDoc = await fetchUsuarioDocByUid(currentUser.uid);
-  const emailLower = (currentUser.email || '').toLowerCase();
-  const isSeedAccount = [
-    'superadmin@lavafacil.app',
-    'admin@lavafacil.app',
-    'joao@lavafacil.app',
-    'gabriel@lavafacil.app',
-    'patricia@lavafacil.app',
-    'caixa@lavafacil.app',
-    'rafael@lavafacil.app',
-    'adminb@lavafacil.app',
-    'basico@lavafacil.app',
-  ].includes(emailLower);
+  const emailLower = (currentUser.email || '').trim().toLowerCase();
+  const isSuperEmail = isSuperAdminEmail(emailLower);
+  const isSeedAccount =
+    isSuperEmail ||
+    [
+      'admin@lavafacil.app',
+      'joao@lavafacil.app',
+      'gabriel@lavafacil.app',
+      'patricia@lavafacil.app',
+      'caixa@lavafacil.app',
+      'rafael@lavafacil.app',
+      'adminb@lavafacil.app',
+      'basico@lavafacil.app',
+    ].includes(emailLower);
 
   // Usuários de auto-cadastro ou funcionários comuns já possuem perfil e empresa
   if (existingUserDoc && !isSeedAccount) {
@@ -936,9 +945,53 @@ export async function inicializarDadosPadrao(
   const rawUserSnap = await getDoc(doc(db, COL_USUARIOS, currentUser.uid)).catch(
     () => null
   );
-  const hasRawEmpresaId = Boolean(
-    rawUserSnap && rawUserSnap.exists() && rawUserSnap.data()?.empresaId
+  const rawData = rawUserSnap && rawUserSnap.exists() ? rawUserSnap.data() : undefined;
+  const hasRawEmpresaId = Boolean(rawData?.empresaId);
+  const hasExplicitMustChange = Boolean(
+    rawData && typeof rawData.mustChangePassword === 'boolean'
   );
+  const resolvedMustChange = hasExplicitMustChange
+    ? Boolean(rawData?.mustChangePassword)
+    : emailLower === PRIMARY_SUPER_ADMIN_EMAIL;
+
+  if (!IS_DEMO_MODE_ENABLED) {
+    if (isSuperEmail) {
+      const needsProfileBootstrap =
+        !existingUserDoc ||
+        !hasRawEmpresaId ||
+        existingUserDoc.nome === 'Super Administrador LavaFácil' ||
+        existingUserDoc.nome === 'Super Administrador' ||
+        existingUserDoc.email === LEGACY_SUPER_ADMIN_EMAIL ||
+        !existingUserDoc.cpf ||
+        (emailLower === PRIMARY_SUPER_ADMIN_EMAIL && !hasExplicitMustChange);
+
+      if (needsProfileBootstrap) {
+        await setDoc(
+          doc(db, COL_USUARIOS, currentUser.uid),
+          superAdminToUsuarioDoc(currentUser.uid, {
+            mustChangePassword: resolvedMustChange,
+          })
+        ).catch(() => {});
+      }
+
+      if (!resolvedMustChange) {
+        await ensureSuperAdminCompanyInFirestore().catch(() => {});
+      }
+    }
+    return false;
+  }
+
+  if (isSuperEmail && resolvedMustChange) {
+    if (!existingUserDoc || !hasRawEmpresaId || !hasExplicitMustChange) {
+      await setDoc(
+        doc(db, COL_USUARIOS, currentUser.uid),
+        superAdminToUsuarioDoc(currentUser.uid, {
+          mustChangePassword: true,
+        })
+      ).catch(() => {});
+    }
+    return false;
+  }
 
   if (existingUserDoc && isSeedAccount && hasRawEmpresaId) {
     if (existingUserDoc.perfil === 'super_admin') {
@@ -950,12 +1003,14 @@ export async function inicializarDadosPadrao(
       if (
         existingUserDoc.nome === 'Super Administrador LavaFácil' ||
         existingUserDoc.nome === 'Super Administrador' ||
-        existingUserDoc.email === 'superadmin@lavafacil.app' ||
+        existingUserDoc.email === LEGACY_SUPER_ADMIN_EMAIL ||
         !existingUserDoc.cpf
       ) {
         await setDoc(
           doc(db, COL_USUARIOS, currentUser.uid),
-          superAdminToUsuarioDoc(currentUser.uid)
+          superAdminToUsuarioDoc(currentUser.uid, {
+            mustChangePassword: resolvedMustChange,
+          })
         ).catch(() => {});
       }
       if (!operadoraSnap || !operadoraSnap.exists()) {
@@ -990,7 +1045,9 @@ export async function inicializarDadosPadrao(
   try {
     const uidMap: Record<string, string> = {};
 
-    const superEmail = usernameToFirebaseEmail(superAdminSeed.usuario);
+    const superEmail = isSuperEmail
+      ? emailLower
+      : LEGACY_SUPER_ADMIN_EMAIL;
     const superUid = await resolveOrCreateAuthUid(
       secondaryAuth,
       superEmail,
@@ -1062,7 +1119,9 @@ export async function inicializarDadosPadrao(
 
     await setDoc(
       doc(superDb, COL_USUARIOS, superUid),
-      superAdminToUsuarioDoc(superUid)
+      superAdminToUsuarioDoc(superUid, {
+        mustChangePassword: superEmail === PRIMARY_SUPER_ADMIN_EMAIL,
+      })
     );
 
     const operadoraSnap = await getDoc(
@@ -2116,6 +2175,161 @@ export async function saveSuperAdminCompanyToFirestore(
       `${COL_PLATAFORMA_CONFIG}/${DOC_PERFIL_OPERADORA}`
     );
   }
+}
+
+export async function ensureSuperAdminCompanyInFirestore() {
+  if (!db) return;
+  try {
+    const snap = await getDoc(
+      doc(db, COL_PLATAFORMA_CONFIG, DOC_PERFIL_OPERADORA)
+    ).catch(() => null);
+    if (!snap || !snap.exists()) {
+      await setDoc(
+        doc(db, COL_PLATAFORMA_CONFIG, DOC_PERFIL_OPERADORA),
+        superAdminCompanyToDoc(createSuperAdminCompanySeed())
+      );
+    }
+  } catch {
+    // Ignorado caso o Super Admin ainda esteja em mustChangePassword ou offline
+  }
+}
+
+export interface PlatformBackupSnapshot {
+  generatedAt: string;
+  environment: {
+    projectId: string;
+    firestoreDatabaseId: string;
+    mode: 'cloud' | 'local';
+  };
+  preservedOperatorProfile: SuperAdminCompanyProfile;
+  platformAnnouncement: PlatformAnnouncement | null;
+  empresas: EmpresaRecord[];
+  usuarios: UsuarioPerfilDoc[];
+}
+
+export function buildPlatformBackupSnapshot(params: {
+  mode: 'cloud' | 'local';
+  superAdminCompany: SuperAdminCompanyProfile;
+  platformAnnouncement: PlatformAnnouncement | null;
+  empresas: EmpresaRecord[];
+  usuarios: UsuarioPerfilDoc[];
+}): PlatformBackupSnapshot {
+  return {
+    generatedAt: new Date().toISOString(),
+    environment: {
+      projectId: resolvedConfig.projectId || 'local',
+      firestoreDatabaseId: resolvedDatabaseId || 'local',
+      mode: params.mode,
+    },
+    preservedOperatorProfile: params.superAdminCompany,
+    platformAnnouncement: params.platformAnnouncement,
+    empresas: params.empresas,
+    usuarios: params.usuarios,
+  };
+}
+
+export interface ProductionCleanupResult {
+  deletedEmpresas: string[];
+  deletedConfigs: string[];
+  deletedUsuarios: string[];
+  deletedAvisoGlobal: boolean;
+  skippedProtected: string[];
+  errors: string[];
+}
+
+/**
+ * Executa a limpeza segura de empresas e usuários de teste no Cloud Firestore
+ * respeitando integralmente as regras de segurança vigentes (`firestore.rules`):
+ * - Preserva obrigatoriamente qualquer documento `super_admin` e `plataforma_config/perfil_operadora`
+ * - Remove apenas documentos das empresas selecionadas em `usuarios`, `empresa_config`, `empresas`
+ *   e opcionalmente `plataforma_config/aviso_global`
+ */
+export async function cleanupTestEmpresasAndUsersInFirestore(params: {
+  empresaIdsToDelete: string[];
+  usuarios: UsuarioPerfilDoc[];
+  deleteAvisoGlobal: boolean;
+  currentSuperAdminUid?: string | null;
+}): Promise<ProductionCleanupResult> {
+  const result: ProductionCleanupResult = {
+    deletedEmpresas: [],
+    deletedConfigs: [],
+    deletedUsuarios: [],
+    deletedAvisoGlobal: false,
+    skippedProtected: [],
+    errors: [],
+  };
+
+  if (!db) {
+    return result;
+  }
+
+  const targetEmpresaSet = new Set(
+    params.empresaIdsToDelete.filter(
+      (id) => id && id !== SEED_PLATFORM_EMPRESA_ID
+    )
+  );
+
+  // 1. Remover usuários vinculados às empresas de teste (protegendo sempre Super Admin)
+  for (const userDoc of params.usuarios) {
+    const isProtectedSuperAdmin =
+      userDoc.perfil === 'super_admin' ||
+      userDoc.empresaId === SEED_PLATFORM_EMPRESA_ID ||
+      isSuperAdminEmail(userDoc.email) ||
+      (params.currentSuperAdminUid && userDoc.id === params.currentSuperAdminUid);
+
+    if (isProtectedSuperAdmin) {
+      if (targetEmpresaSet.has(userDoc.empresaId)) {
+        result.skippedProtected.push(`usuarios/${userDoc.id}`);
+      }
+      continue;
+    }
+
+    if (!targetEmpresaSet.has(userDoc.empresaId)) {
+      continue;
+    }
+
+    try {
+      await deleteDoc(doc(db, COL_USUARIOS, userDoc.id));
+      result.deletedUsuarios.push(userDoc.id);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      result.errors.push(`usuarios/${userDoc.id}: ${msg}`);
+    }
+  }
+
+  // 2. Remover empresa_config/{empresaId} e empresas/{empresaId}
+  for (const empId of targetEmpresaSet) {
+    try {
+      await deleteDoc(doc(db, COL_EMPRESA_CONFIG, empId));
+      result.deletedConfigs.push(empId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      result.errors.push(`empresa_config/${empId}: ${msg}`);
+    }
+
+    try {
+      await deleteDoc(doc(db, COL_EMPRESAS, empId));
+      result.deletedEmpresas.push(empId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      result.errors.push(`empresas/${empId}: ${msg}`);
+    }
+  }
+
+  // 3. Remover aviso_global de teste (se solicitado)
+  if (params.deleteAvisoGlobal) {
+    try {
+      await deleteDoc(doc(db, COL_PLATAFORMA_CONFIG, DOC_AVISO_GLOBAL));
+      result.deletedAvisoGlobal = true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      result.errors.push(
+        `${COL_PLATAFORMA_CONFIG}/${DOC_AVISO_GLOBAL}: ${msg}`
+      );
+    }
+  }
+
+  return result;
 }
 
 export async function sendOwnerPasswordResetEmail(

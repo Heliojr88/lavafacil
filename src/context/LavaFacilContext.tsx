@@ -57,6 +57,8 @@ import {
   createSeedAdminBProfile,
   createSuperAdminCompanySeed,
   createSuperAdminSeed,
+  LEGACY_SUPER_ADMIN_EMAIL,
+  PRIMARY_SUPER_ADMIN_EMAIL,
   SEED_EMPRESA_A_ID,
   SEED_EMPRESA_B_ID,
   SEED_EMPRESA_C_ID,
@@ -81,6 +83,7 @@ import {
   isProPlan,
   normalizeEmpresaPlan,
 } from '../utils/plans';
+import { IS_DEMO_MODE_ENABLED } from '../utils/appConfig';
 import {
   auth,
   createAuthUserOnSecondaryApp,
@@ -90,14 +93,31 @@ import {
   usernameToFirebaseEmail,
 } from '../lib/firebase';
 import {
+  EMPRESAS_STORAGE_KEY,
+  isDemoAdminProfile,
+  isDemoEmpresaId,
+  LOCAL_ADMINS_STORAGE_KEY,
+  LOCAL_SUPER_ADMIN_AUTH_KEY,
+  PLATFORM_ANNOUNCEMENT_KEY,
+  purgeCloudTenantStorage,
+  purgeResidualDemoLocalStorage,
+  SESSION_KEY,
+  STORAGE_KEY_PREFIX,
+  SUPER_ADMIN_COMPANY_STORAGE_KEY,
+  THEME_KEY,
+} from '../utils/storageCleanup';
+import {
   adminToUsuarioDoc,
+  cleanupTestEmpresasAndUsersInFirestore,
   completeAtendimentoTransactional,
   completeUsuarioMandatoryPasswordChangeInFirestore,
   deleteUsuarioFromFirestore,
+  ensureSuperAdminCompanyInFirestore,
   fetchEmpresaDocById,
   fetchUsuarioDocByUid,
   inicializarDadosPadrao,
   markMensagemReadInFirestore,
+  ProductionCleanupResult,
   refundAtendimentoTransactional,
   registerEmpresaAndOwnerInFirestore,
   resetFirestoreToDemoData,
@@ -129,13 +149,34 @@ import {
 
 export type CloudConnectionStatus = 'connecting' | 'connected' | 'offline';
 
-const STORAGE_KEY_PREFIX = 'lavafacil_tenant_v2_';
-const EMPRESAS_STORAGE_KEY = 'lavafacil_empresas_v2';
-const LOCAL_ADMINS_STORAGE_KEY = 'lavafacil_local_admins_v2';
-const SESSION_KEY = 'lavafacil_session_v2';
-const THEME_KEY = 'lavafacil_theme_v2';
-const PLATFORM_ANNOUNCEMENT_KEY = 'lavafacil_platform_announcement_v1';
-const SUPER_ADMIN_COMPANY_STORAGE_KEY = 'lavafacil_super_company_v1';
+interface LocalSuperAdminAuthRecord {
+  email: string;
+  passwordHash: string;
+  mustChangePassword: boolean;
+  updatedAt: string;
+}
+
+function loadLocalSuperAdminAuthFromStorage(): LocalSuperAdminAuthRecord | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_SUPER_ADMIN_AUTH_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LocalSuperAdminAuthRecord>;
+    if (parsed && typeof parsed.passwordHash === 'string' && parsed.passwordHash) {
+      return {
+        email: parsed.email || PRIMARY_SUPER_ADMIN_EMAIL,
+        passwordHash: parsed.passwordHash,
+        mustChangePassword:
+          typeof parsed.mustChangePassword === 'boolean'
+            ? parsed.mustChangePassword
+            : true,
+        updatedAt: parsed.updatedAt || new Date().toISOString(),
+      };
+    }
+  } catch {
+    // Ignore storage issues
+  }
+  return null;
+}
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -280,6 +321,10 @@ interface LavaFacilContextValue {
   saveSuperAdminProfileAndCompany: (
     profile: SuperAdminCompanyProfile
   ) => Promise<{ ok: boolean; error?: string }>;
+  cleanupTestEnvironment: (params: {
+    empresaIds: string[];
+    deleteAvisoGlobal: boolean;
+  }) => Promise<ProductionCleanupResult>;
   logout: () => Promise<void>;
   updateOwnProfile: (params: { name: string; phone: string; email: string }) => void;
   changeOwnPassword: (
@@ -399,16 +444,20 @@ function loadEmpresasFromStorage(): EmpresaRecord[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return (parsed as EmpresaRecord[]).map((emp) => ({
+        const mapped = (parsed as EmpresaRecord[]).map((emp) => ({
           ...emp,
           plano: normalizeEmpresaPlan(emp.plano),
         }));
+        if (!IS_DEMO_MODE_ENABLED) {
+          return mapped.filter((emp) => !isDemoEmpresaId(emp.id));
+        }
+        return mapped;
       }
     }
   } catch {
     // Fallback
   }
-  return createInitialEmpresasSeed();
+  return IS_DEMO_MODE_ENABLED ? createInitialEmpresasSeed() : [];
 }
 
 function loadLocalAdminsFromStorage(): AdminProfile[] {
@@ -421,6 +470,9 @@ function loadLocalAdminsFromStorage(): AdminProfile[] {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
         const list = parsed as AdminProfile[];
+        if (!IS_DEMO_MODE_ENABLED) {
+          return list.filter((a) => !isDemoAdminProfile(a));
+        }
         if (!list.some((a) => a.empresaId === SEED_EMPRESA_C_ID)) {
           return [...list, seedBasico];
         }
@@ -430,7 +482,7 @@ function loadLocalAdminsFromStorage(): AdminProfile[] {
   } catch {
     // Fallback
   }
-  return [seedA, seedBasico, seedB];
+  return IS_DEMO_MODE_ENABLED ? [seedA, seedBasico, seedB] : [];
 }
 
 function loadTenantStateFromStorage(
@@ -438,7 +490,11 @@ function loadTenantStateFromStorage(
   empresasList: EmpresaRecord[],
   adminsList: AdminProfile[]
 ): LavaFacilState {
-  if (empresaId === SEED_EMPRESA_A_ID) {
+  if (!IS_DEMO_MODE_ENABLED && isDemoEmpresaId(empresaId)) {
+    return createNeutralBlankTenantState();
+  }
+
+  if (IS_DEMO_MODE_ENABLED && empresaId === SEED_EMPRESA_A_ID) {
     try {
       const raw = localStorage.getItem(`${STORAGE_KEY_PREFIX}${empresaId}`);
       if (raw) {
@@ -469,7 +525,7 @@ function loadTenantStateFromStorage(
     return createInitialSeedState();
   }
 
-  if (empresaId === SEED_EMPRESA_C_ID) {
+  if (IS_DEMO_MODE_ENABLED && empresaId === SEED_EMPRESA_C_ID) {
     try {
       const raw = localStorage.getItem(`${STORAGE_KEY_PREFIX}${empresaId}`);
       if (raw) {
@@ -502,13 +558,18 @@ function loadTenantStateFromStorage(
     // Fallback
   }
 
-  const empresaMatch =
-    empresasList.find((e) => e.id === empresaId) ||
-    createInitialEmpresasSeed()[2];
-  const adminMatch =
-    adminsList.find((a) => a.empresaId === empresaId) || createSeedAdminBProfile();
-
-  return createEmptyTenantState(empresaMatch, adminMatch);
+  const empresaMatch = empresasList.find((e) => e.id === empresaId);
+  const adminMatch = adminsList.find((a) => a.empresaId === empresaId);
+  if (empresaMatch && adminMatch) {
+    return createEmptyTenantState(empresaMatch, adminMatch);
+  }
+  if (IS_DEMO_MODE_ENABLED) {
+    return createEmptyTenantState(
+      empresaMatch || createInitialEmpresasSeed()[2],
+      adminMatch || createSeedAdminBProfile()
+    );
+  }
+  return createNeutralBlankTenantState();
 }
 
 function loadInitialSession(): AuthSession | null {
@@ -527,6 +588,9 @@ function loadInitialSession(): AuthSession | null {
           parsed.role === 'caixa' ||
           parsed.role === 'funcionario')
       ) {
+        if (!IS_DEMO_MODE_ENABLED && isDemoEmpresaId(parsed.empresaId)) {
+          return null;
+        }
         return parsed;
       }
     }
@@ -564,28 +628,7 @@ function createNeutralBlankTenantState(): LavaFacilState {
 }
 
 function purgeCloudTenantLocalStorage() {
-  try {
-    const keysToRemove: string[] = [];
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const key = localStorage.key(i);
-      if (
-        key &&
-        (key.startsWith(STORAGE_KEY_PREFIX) ||
-          key === EMPRESAS_STORAGE_KEY ||
-          key === LOCAL_ADMINS_STORAGE_KEY ||
-          key === SESSION_KEY ||
-          key === PLATFORM_ANNOUNCEMENT_KEY ||
-          key === SUPER_ADMIN_COMPANY_STORAGE_KEY)
-      ) {
-        keysToRemove.push(key);
-      }
-    }
-    for (const k of keysToRemove) {
-      localStorage.removeItem(k);
-    }
-  } catch {
-    // Ignore storage cleanup errors
-  }
+  purgeCloudTenantStorage();
 }
 
 export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
@@ -595,6 +638,10 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
   const [localAdmins, setLocalAdmins] = useState<AdminProfile[]>(() =>
     isFirebaseConfigured ? [] : loadLocalAdminsFromStorage()
   );
+  const [localSuperAdminAuth, setLocalSuperAdminAuth] =
+    useState<LocalSuperAdminAuthRecord | null>(() =>
+      isFirebaseConfigured ? null : loadLocalSuperAdminAuthFromStorage()
+    );
   const [session, setSession] = useState<AuthSession | null>(() =>
     loadInitialSession()
   );
@@ -609,7 +656,12 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       initialSess?.empresaId &&
       initialSess.empresaId !== SEED_PLATFORM_EMPRESA_ID
         ? initialSess.empresaId
-        : SEED_EMPRESA_A_ID;
+        : IS_DEMO_MODE_ENABLED
+        ? SEED_EMPRESA_A_ID
+        : '';
+    if (!targetEmpId) {
+      return createNeutralBlankTenantState();
+    }
     return loadTenantStateFromStorage(targetEmpId, initialEmpresas, initialAdmins);
   });
 
@@ -783,6 +835,15 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       if (perfilDoc.perfil === 'super_admin') {
         setCloudActiveEmpresa(null);
         setState(createNeutralBlankTenantState());
+        if (perfilDoc.mustChangePassword) {
+          setEmpresas([]);
+          setCloudPlatformUsuarios([]);
+          setPlatformAnnouncement(null);
+          clearLoadingGuard();
+          setIsInitialLoading(false);
+          return;
+        }
+        void ensureSuperAdminCompanyInFirestore();
         unsubscribeAllEmpresas = subscribeToAllEmpresas({
           onEmpresas: (list) => {
             if (!cancelled) setEmpresas(list);
@@ -1113,7 +1174,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           phone: authUsuarioDoc.telefone,
           cpf: authUsuarioDoc.cpf || seedSuper.cpf,
           role: 'super_admin',
-          mustChangePassword: false,
+          mustChangePassword: Boolean(authUsuarioDoc.mustChangePassword),
         };
       }
       return {
@@ -1125,7 +1186,9 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         phone: superAdminCompany.responsavelTelefone || seedSuper.telefone,
         cpf: superAdminCompany.responsavelCpf || seedSuper.cpf,
         role: 'super_admin',
-        mustChangePassword: false,
+        mustChangePassword: localSuperAdminAuth
+          ? localSuperAdminAuth.mustChangePassword
+          : true,
       };
     }
 
@@ -1254,6 +1317,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     state.empresaId,
     authUsuarioDoc,
     localAdmins,
+    localSuperAdminAuth,
     superAdminCompany.responsavelCpf,
     superAdminCompany.responsavelEmail,
     superAdminCompany.responsavelNome,
@@ -1264,9 +1328,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
   const isAdmin = currentUser?.role === 'admin';
   const isCaixa = currentUser?.role === 'caixa';
   const mustChangePassword = Boolean(
-    currentUser &&
-      currentUser.role !== 'super_admin' &&
-      currentUser.mustChangePassword
+    currentUser && currentUser.mustChangePassword
   );
   const currentPlan: EmpresaPlan = useMemo(
     () => normalizeEmpresaPlan(activeEmpresa?.plano),
@@ -1281,7 +1343,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
 
   // Migração automática leve: preenche dueAt (Timestamp) em empresas antigas quando Super Admin abre o painel
   useEffect(() => {
-    if (!isSuperAdmin || !isFirebaseConfigured || empresas.length === 0) return;
+    if (!isSuperAdmin || mustChangePassword || !isFirebaseConfigured || empresas.length === 0) return;
     for (const emp of empresas) {
       if (migratedDueAtIdsRef.current.has(emp.id)) continue;
       if (emp.dueAt !== undefined) {
@@ -1296,7 +1358,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         void syncEmpresaDueAtInFirestore(emp);
       }
     }
-  }, [isSuperAdmin, empresas]);
+  }, [isSuperAdmin, mustChangePassword, empresas]);
 
   // Ensure session is cleared if an employee gets blocked while logged in
   useEffect(() => {
@@ -1359,7 +1421,18 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       purgeCloudTenantLocalStorage();
       return;
     }
+    if (!IS_DEMO_MODE_ENABLED) {
+      purgeResidualDemoLocalStorage();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isFirebaseConfigured) {
+      purgeCloudTenantLocalStorage();
+      return;
+    }
     if (!state.empresaId || state.empresaId === SEED_PLATFORM_EMPRESA_ID) return;
+    if (!IS_DEMO_MODE_ENABLED && isDemoEmpresaId(state.empresaId)) return;
     try {
       localStorage.setItem(
         `${STORAGE_KEY_PREFIX}${state.empresaId}`,
@@ -1463,6 +1536,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           return { ok: false, error: 'Informe um usuário válido.' };
         }
 
+        let createdNewAuthUser = false;
         try {
           let cred;
           try {
@@ -1473,12 +1547,14 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
                 ? String((err as { code?: string }).code || '')
                 : '';
             const isSeedDefaultLogin =
-              (authEmail === 'superadmin@lavafacil.app' && password === '123456') ||
-              (authEmail === 'admin@lavafacil.app' && password === '123456') ||
-              (authEmail === 'joao@lavafacil.app' && password === '123456') ||
-              (authEmail === 'caixa@lavafacil.app' && password === '123456') ||
-              (authEmail === 'basico@lavafacil.app' && password === '123456') ||
-              (authEmail === 'adminb@lavafacil.app' && password === '123456');
+              (authEmail === PRIMARY_SUPER_ADMIN_EMAIL && password === '123456') ||
+              (IS_DEMO_MODE_ENABLED &&
+                ((authEmail === LEGACY_SUPER_ADMIN_EMAIL && password === '123456') ||
+                  (authEmail === 'admin@lavafacil.app' && password === '123456') ||
+                  (authEmail === 'joao@lavafacil.app' && password === '123456') ||
+                  (authEmail === 'caixa@lavafacil.app' && password === '123456') ||
+                  (authEmail === 'basico@lavafacil.app' && password === '123456') ||
+                  (authEmail === 'adminb@lavafacil.app' && password === '123456')));
 
             if (
               isSeedDefaultLogin &&
@@ -1486,13 +1562,16 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
                 code === 'auth/invalid-credential' ||
                 code === 'auth/invalid-login-credentials')
             ) {
+              isSigningUpRef.current = true;
               try {
                 cred = await createUserWithEmailAndPassword(
                   auth,
                   authEmail,
                   password
                 );
+                createdNewAuthUser = true;
               } catch (createErr) {
+                isSigningUpRef.current = false;
                 const createCode =
                   typeof createErr === 'object' &&
                   createErr !== null &&
@@ -1514,6 +1593,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
 
           await inicializarDadosPadrao(cred.user);
           const perfilDoc = await fetchUsuarioDocByUid(cred.user.uid);
+          isSigningUpRef.current = false;
 
           if (!perfilDoc || (perfilDoc.perfil !== 'super_admin' && !perfilDoc.empresaId)) {
             await signOut(auth);
@@ -1559,9 +1639,10 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
             );
           }
 
+          setAuthUser(cred.user);
           setCloudActiveEmpresa(empDoc);
           setAuthUsuarioDoc(perfilDoc);
-          if (perfilDoc.mustChangePassword && perfilDoc.perfil !== 'super_admin') {
+          if (perfilDoc.mustChangePassword) {
             sessionInitialPasswordRef.current = password;
             setHasSessionInitialPassword(true);
           } else {
@@ -1574,39 +1655,74 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
             empresaId: perfilDoc.empresaId,
           });
           setActiveTabState(perfilDoc.perfil === 'caixa' ? 'caixa' : 'inicio');
+          if (createdNewAuthUser) {
+            startUserListenersRef.current?.(cred.user, perfilDoc, empDoc);
+          }
           showToast(
-            perfilDoc.perfil === 'super_admin'
-              ? 'Bem-vindo ao Painel da Plataforma!'
-              : perfilDoc.mustChangePassword
+            perfilDoc.mustChangePassword
               ? 'Defina uma nova senha pessoal para continuar.'
+              : perfilDoc.perfil === 'super_admin'
+              ? 'Bem-vindo ao Painel da Plataforma!'
               : `Bem-vindo, ${perfilDoc.nome.split(' ')[0]}!`,
             perfilDoc.mustChangePassword ? 'info' : 'success'
           );
           return { ok: true };
         } catch (err) {
+          isSigningUpRef.current = false;
           return { ok: false, error: translateFirebaseAuthError(err) };
         }
       }
 
       // Fallback offline caso Firebase não esteja configurado
       const superSeed = createSuperAdminSeed();
-      if (
-        cleanId === superSeed.usuario ||
-        cleanId === normalizeUsername(superSeed.email) ||
-        cleanId === normalizeUsername(superSeed.authEmail)
-      ) {
-        if (!(await verifyPasswordAsync(password, superSeed.passwordHash))) {
+      const matchesSuperOffline =
+        cleanId === normalizeUsername(PRIMARY_SUPER_ADMIN_EMAIL) ||
+        (IS_DEMO_MODE_ENABLED &&
+          (cleanId === superSeed.usuario ||
+            cleanId === normalizeUsername(LEGACY_SUPER_ADMIN_EMAIL)));
+
+      if (matchesSuperOffline) {
+        let superRecord =
+          localSuperAdminAuth || loadLocalSuperAdminAuthFromStorage();
+        if (!superRecord) {
+          superRecord = {
+            email: PRIMARY_SUPER_ADMIN_EMAIL,
+            passwordHash: await hashPasswordSecure('123456'),
+            mustChangePassword: true,
+            updatedAt: new Date().toISOString(),
+          };
+          setLocalSuperAdminAuth(superRecord);
+          try {
+            localStorage.setItem(
+              LOCAL_SUPER_ADMIN_AUTH_KEY,
+              JSON.stringify(superRecord)
+            );
+          } catch {
+            // Ignore storage issues
+          }
+        }
+        if (!(await verifyPasswordAsync(password, superRecord.passwordHash))) {
           return { ok: false, error: 'Usuário ou senha incorretos.' };
         }
-        sessionInitialPasswordRef.current = null;
-        setHasSessionInitialPassword(false);
+        if (superRecord.mustChangePassword) {
+          sessionInitialPasswordRef.current = password;
+          setHasSessionInitialPassword(true);
+        } else {
+          sessionInitialPasswordRef.current = null;
+          setHasSessionInitialPassword(false);
+        }
         setState(createNeutralBlankTenantState());
         setSession({
           userId: superSeed.id,
           role: 'super_admin',
           empresaId: SEED_PLATFORM_EMPRESA_ID,
         });
-        showToast('Bem-vindo ao Painel da Plataforma!');
+        showToast(
+          superRecord.mustChangePassword
+            ? 'Defina uma nova senha pessoal para continuar.'
+            : 'Bem-vindo ao Painel da Plataforma!',
+          superRecord.mustChangePassword ? 'info' : 'success'
+        );
         return { ok: true };
       }
 
@@ -1684,7 +1800,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: false, error: 'Usuário ou senha incorretos.' };
     },
-    [empresas, localAdmins, showToast]
+    [empresas, localAdmins, localSuperAdminAuth, showToast]
   );
 
   const registerEmpresa = useCallback(
@@ -1850,7 +1966,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         ownerUid,
         createdAt: now,
         dueDate,
-        dueAt: computeDueAtIsoFromYmd(dueDate) ?? null,
+        dueAt: null,
         assinaturaStatusPagamento: 'pendente',
         assinaturaMetodo: resolvedMetodo,
         assinaturaGateway: 'manual',
@@ -1883,7 +1999,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
 
   const approveEmpresa = useCallback(
     async (empresaId: string) => {
-      if (!isSuperAdmin) return;
+      if (!isSuperAdmin || mustChangePassword) return;
       const target = empresas.find((e) => e.id === empresaId);
       if (!target) return;
       const resolvedDueDate =
@@ -1908,12 +2024,12 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       await updateEmpresaInFirestore(updated);
       showToast(`${target.nomeFantasia} aprovado e ativado!`);
     },
-    [isSuperAdmin, empresas, showToast]
+    [isSuperAdmin, mustChangePassword, empresas, showToast]
   );
 
   const blockEmpresa = useCallback(
     async (empresaId: string) => {
-      if (!isSuperAdmin) return;
+      if (!isSuperAdmin || mustChangePassword) return;
       const target = empresas.find((e) => e.id === empresaId);
       if (!target) return;
       const updated: EmpresaRecord = {
@@ -1927,14 +2043,24 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       await updateEmpresaInFirestore(updated);
       showToast(`${target.nomeFantasia} foi bloqueado.`, 'warning');
     },
-    [isSuperAdmin, empresas, showToast]
+    [isSuperAdmin, mustChangePassword, empresas, showToast]
   );
 
   const reactivateEmpresa = useCallback(
     async (empresaId: string) => {
-      if (!isSuperAdmin) return;
+      if (!isSuperAdmin || mustChangePassword) return;
       const target = empresas.find((e) => e.id === empresaId);
       if (!target) return;
+      if (
+        isEmpresaExpired(target) &&
+        target.assinaturaStatusPagamento !== 'isento'
+      ) {
+        showToast(
+          'Mensalidade vencida! Use "Confirmar Pagamento (+30d)" para renovar e liberar o acesso.',
+          'warning'
+        );
+        return;
+      }
       const resolvedDueDate =
         (target.assinaturaProximoVencimento || target.dueDate || '').trim() ||
         undefined;
@@ -1957,12 +2083,12 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       await updateEmpresaInFirestore(updated);
       showToast(`${target.nomeFantasia} reativado com sucesso!`);
     },
-    [isSuperAdmin, empresas, showToast]
+    [isSuperAdmin, mustChangePassword, empresas, showToast]
   );
 
   const updateEmpresaPlan = useCallback(
     async (empresaId: string, plano: EmpresaPlan) => {
-      if (!isSuperAdmin) return;
+      if (!isSuperAdmin || mustChangePassword) return;
       const target = empresas.find((e) => e.id === empresaId);
       if (!target) return;
       const normalizedPlano = normalizeEmpresaPlan(plano);
@@ -1988,7 +2114,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         `Plano de ${target.nomeFantasia} alterado para ${getEmpresaPlanTitle(normalizedPlano)}!`
       );
     },
-    [isSuperAdmin, empresas, showToast]
+    [isSuperAdmin, mustChangePassword, empresas, showToast]
   );
 
   const updateEmpresaBilling = useCallback(
@@ -2003,7 +2129,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         assinaturaIdExterno?: string;
       }
     ) => {
-      if (!isSuperAdmin) return;
+      if (!isSuperAdmin || mustChangePassword) return;
       const target = empresas.find((e) => e.id === empresaId);
       if (!target) return;
       const nextDueDate =
@@ -2045,7 +2171,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       await updateEmpresaInFirestore(updated);
       showToast('Informações de assinatura e cobrança salvas!');
     },
-    [isSuperAdmin, empresas, showToast]
+    [isSuperAdmin, mustChangePassword, empresas, showToast]
   );
 
   const renewEmpresa30Days = useCallback(
@@ -2058,7 +2184,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         observacao?: string;
       }
     ) => {
-      if (!isSuperAdmin) return;
+      if (!isSuperAdmin || mustChangePassword) return;
       const target = empresas.find((e) => e.id === empresaId);
       if (!target) return;
 
@@ -2133,7 +2259,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         `Pagamento de ${target.nomeFantasia} confirmado e renovado (+30 dias)!`
       );
     },
-    [isSuperAdmin, empresas, currentUser?.name, showToast]
+    [isSuperAdmin, mustChangePassword, empresas, currentUser?.name, showToast]
   );
 
   const updateEmpresaDetails = useCallback(
@@ -2147,7 +2273,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         telefone: string;
       }
     ) => {
-      if (!isSuperAdmin) return;
+      if (!isSuperAdmin || mustChangePassword) return;
       const target = empresas.find((e) => e.id === empresaId);
       if (!target) return;
       const nomeFantasia = params.nomeFantasia.trim();
@@ -2181,7 +2307,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       await updateEmpresaInFirestore(updated);
       showToast(`Dados cadastrais de ${updated.nomeFantasia} atualizados!`);
     },
-    [isSuperAdmin, empresas, showToast]
+    [isSuperAdmin, mustChangePassword, empresas, showToast]
   );
 
   const platformUsuarios = useMemo<UsuarioPerfilDoc[]>(() => {
@@ -2233,7 +2359,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       empresaId: string,
       overrideEmail?: string
     ): Promise<{ ok: boolean; error?: string; sentTo?: string }> => {
-      if (!isSuperAdmin) {
+      if (!isSuperAdmin || mustChangePassword) {
         return { ok: false, error: 'Sem permissão.' };
       }
       const target = empresas.find((e) => e.id === empresaId);
@@ -2269,7 +2395,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: msg };
       }
     },
-    [isSuperAdmin, empresas, platformUsuarios, showToast]
+    [isSuperAdmin, mustChangePassword, empresas, platformUsuarios, showToast]
   );
 
   const savePlatformAnnouncement = useCallback(
@@ -2278,7 +2404,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       mensagem: string;
       tipo: 'info' | 'warning';
     }) => {
-      if (!isSuperAdmin) return;
+      if (!isSuperAdmin || mustChangePassword) return;
       const cleanMsg = params.mensagem.trim().slice(0, 400);
       if (params.ativo && !cleanMsg) {
         showToast('Escreva uma mensagem antes de ativar o aviso global.', 'warning');
@@ -2301,14 +2427,14 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         next.ativo ? 'success' : 'info'
       );
     },
-    [isSuperAdmin, showToast]
+    [isSuperAdmin, mustChangePassword, showToast]
   );
 
   const saveSuperAdminProfileAndCompany = useCallback(
     async (
       profile: SuperAdminCompanyProfile
     ): Promise<{ ok: boolean; error?: string }> => {
-      if (!isSuperAdmin) {
+      if (!isSuperAdmin || mustChangePassword) {
         return { ok: false, error: 'Apenas o Super Administrador pode editar estes dados.' };
       }
       const nextProfile: SuperAdminCompanyProfile = {
@@ -2396,7 +2522,107 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       showToast('Dados da empresa e do responsável salvos com sucesso!');
       return { ok: true };
     },
-    [isSuperAdmin, currentUser?.name, authUser?.uid, showToast]
+    [isSuperAdmin, mustChangePassword, currentUser?.name, authUser?.uid, showToast]
+  );
+
+  const cleanupTestEnvironment = useCallback(
+    async (params: {
+      empresaIds: string[];
+      deleteAvisoGlobal: boolean;
+    }): Promise<ProductionCleanupResult> => {
+      if (!isSuperAdmin || mustChangePassword) {
+        return {
+          deletedEmpresas: [],
+          deletedConfigs: [],
+          deletedUsuarios: [],
+          deletedAvisoGlobal: false,
+          skippedProtected: [],
+          errors: ['Apenas o Super Administrador desbloqueado pode executar esta limpeza.'],
+        };
+      }
+
+      const targetIds = Array.from(
+        new Set(
+          params.empresaIds.filter(
+            (id) => Boolean(id) && id !== SEED_PLATFORM_EMPRESA_ID
+          )
+        )
+      );
+      const targetSet = new Set(targetIds);
+
+      if (isFirebaseConfigured) {
+        const result = await cleanupTestEmpresasAndUsersInFirestore({
+          empresaIdsToDelete: targetIds,
+          usuarios: cloudPlatformUsuarios,
+          deleteAvisoGlobal: params.deleteAvisoGlobal,
+          currentSuperAdminUid: authUser?.uid || null,
+        });
+
+        const deletedEmpSet = new Set(result.deletedEmpresas);
+        const deletedUserSet = new Set(result.deletedUsuarios);
+
+        setEmpresas((prev) => prev.filter((e) => !deletedEmpSet.has(e.id)));
+        setCloudPlatformUsuarios((prev) =>
+          prev.filter((u) => !deletedUserSet.has(u.id))
+        );
+        if (result.deletedAvisoGlobal) {
+          setPlatformAnnouncement(null);
+        }
+        purgeCloudTenantLocalStorage();
+
+        if (result.errors.length === 0) {
+          showToast(
+            `Limpeza concluída: ${result.deletedEmpresas.length} empresa(s) e ${result.deletedUsuarios.length} usuário(s) removidos.`
+          );
+        } else {
+          showToast(
+            `Limpeza parcial concluída com ${result.errors.length} aviso(s). Confira o relatório.`,
+            'warning'
+          );
+        }
+        return result;
+      }
+
+      // Modo local/offline: remove empresas selecionadas + caches/admins demo preservando Super Admin e Operadora
+      const usuariosToRemove = platformUsuarios.filter(
+        (u) =>
+          u.perfil !== 'super_admin' &&
+          u.empresaId !== SEED_PLATFORM_EMPRESA_ID &&
+          targetSet.has(u.empresaId)
+      );
+      purgeResidualDemoLocalStorage({
+        removeEmpresaIds: targetIds,
+        clearAnnouncement: params.deleteAvisoGlobal,
+      });
+
+      setEmpresas((prev) => prev.filter((e) => !targetSet.has(e.id)));
+      setLocalAdmins((prev) =>
+        prev.filter((a) => !targetSet.has(a.empresaId || ''))
+      );
+      if (params.deleteAvisoGlobal) {
+        setPlatformAnnouncement(null);
+      }
+
+      showToast(
+        `Limpeza local concluída: ${targetIds.length} empresa(s) e dados residuais removidos.`
+      );
+      return {
+        deletedEmpresas: targetIds,
+        deletedConfigs: targetIds,
+        deletedUsuarios: usuariosToRemove.map((u) => u.id),
+        deletedAvisoGlobal: params.deleteAvisoGlobal,
+        skippedProtected: [],
+        errors: [],
+      };
+    },
+    [
+      isSuperAdmin,
+      mustChangePassword,
+      cloudPlatformUsuarios,
+      authUser?.uid,
+      platformUsuarios,
+      showToast,
+    ]
   );
 
   const logout = useCallback(async () => {
@@ -2467,7 +2693,9 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         try {
           const userEmail =
             auth.currentUser.email ||
-            usernameToFirebaseEmail(currentUser.username);
+            (currentUser.role === 'super_admin'
+              ? currentUser.email
+              : usernameToFirebaseEmail(currentUser.username));
           const credential = EmailAuthProvider.credential(
             userEmail,
             effectiveCurrent
@@ -2481,6 +2709,9 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           const updatedPerfil: UsuarioPerfilDoc | null = authUsuarioDoc
             ? { ...authUsuarioDoc, mustChangePassword: false }
             : null;
+          if (updatedPerfil?.perfil === 'super_admin') {
+            await ensureSuperAdminCompanyInFirestore();
+          }
           sessionInitialPasswordRef.current = null;
           setHasSessionInitialPassword(false);
           if (updatedPerfil) {
@@ -2496,6 +2727,51 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         } catch (err) {
           return { ok: false, error: translateFirebaseAuthError(err) };
         }
+      }
+
+      if (currentUser.role === 'super_admin') {
+        const superRecord =
+          localSuperAdminAuth || loadLocalSuperAdminAuthFromStorage();
+        if (!superRecord) {
+          return { ok: false, error: 'Usuário não encontrado.' };
+        }
+        const isCurrentValid = await verifyPasswordAsync(
+          effectiveCurrent,
+          superRecord.passwordHash
+        );
+        if (!isCurrentValid) {
+          return { ok: false, error: 'A senha inicial informada está incorreta.' };
+        }
+        const matchesOldHash = await verifyPasswordAsync(
+          newPass,
+          superRecord.passwordHash
+        );
+        if (matchesOldHash) {
+          return {
+            ok: false,
+            error: 'A nova senha não pode ser igual à senha inicial.',
+          };
+        }
+        const secureHash = await hashPasswordSecure(newPass);
+        const updatedRecord: LocalSuperAdminAuthRecord = {
+          ...superRecord,
+          passwordHash: secureHash,
+          mustChangePassword: false,
+          updatedAt: new Date().toISOString(),
+        };
+        setLocalSuperAdminAuth(updatedRecord);
+        try {
+          localStorage.setItem(
+            LOCAL_SUPER_ADMIN_AUTH_KEY,
+            JSON.stringify(updatedRecord)
+          );
+        } catch {
+          // Ignore storage issues
+        }
+        sessionInitialPasswordRef.current = null;
+        setHasSessionInitialPassword(false);
+        showToast('Nova senha definida! Seu acesso ao sistema foi liberado.');
+        return { ok: true };
       }
 
       const member = state.staff.find((m) => m.id === currentUser.id);
@@ -2541,6 +2817,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       currentUser,
       authUsuarioDoc,
       cloudActiveEmpresa,
+      localSuperAdminAuth,
       state.staff,
       showToast,
     ]
@@ -2632,7 +2909,9 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         try {
           const userEmail =
             auth.currentUser.email ||
-            usernameToFirebaseEmail(currentUser.username);
+            (currentUser.role === 'super_admin'
+              ? currentUser.email
+              : usernameToFirebaseEmail(currentUser.username));
           const credential = EmailAuthProvider.credential(
             userEmail,
             currentPassword
@@ -2644,6 +2923,34 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         } catch (err) {
           return { ok: false, error: translateFirebaseAuthError(err) };
         }
+      }
+
+      if (currentUser.role === 'super_admin') {
+        const superRecord =
+          localSuperAdminAuth || loadLocalSuperAdminAuthFromStorage();
+        if (
+          !superRecord ||
+          !(await verifyPasswordAsync(currentPassword, superRecord.passwordHash))
+        ) {
+          return { ok: false, error: 'A senha atual está incorreta.' };
+        }
+        const updatedRecord: LocalSuperAdminAuthRecord = {
+          ...superRecord,
+          passwordHash: await hashPasswordSecure(newPassword),
+          mustChangePassword: false,
+          updatedAt: new Date().toISOString(),
+        };
+        setLocalSuperAdminAuth(updatedRecord);
+        try {
+          localStorage.setItem(
+            LOCAL_SUPER_ADMIN_AUTH_KEY,
+            JSON.stringify(updatedRecord)
+          );
+        } catch {
+          // Ignore storage issues
+        }
+        showToast('Senha alterada com sucesso!');
+        return { ok: true };
       }
 
       if (currentUser.role === 'admin') {
@@ -2721,6 +3028,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     [
       currentUser,
       mustChangePassword,
+      localSuperAdminAuth,
       state.adminProfile,
       state.staff,
       showToast,
@@ -4538,6 +4846,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         sendOwnerPasswordReset,
         savePlatformAnnouncement,
         saveSuperAdminProfileAndCompany,
+        cleanupTestEnvironment,
         logout,
         updateOwnProfile,
         changeOwnPassword,

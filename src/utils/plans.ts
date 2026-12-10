@@ -5,6 +5,7 @@ import {
   EmpresaPlan,
   EmpresaRecord,
 } from '../types/lavafacil';
+import { buildSupportWhatsAppUrl } from '../data/legalInfo';
 
 export interface PlanDefinition {
   id: EmpresaPlan;
@@ -215,7 +216,6 @@ export function buildUpgradeWhatsAppUrl(params?: {
   userName?: string;
   featureName?: string;
 }): string {
-  const supportPhone = '5511999990000';
   const empresaPart = params?.empresaName
     ? ` do lava-jato "${params.empresaName}"`
     : '';
@@ -223,8 +223,7 @@ export function buildUpgradeWhatsAppUrl(params?: {
     ? ` para liberar "${params.featureName}" e todos os recursos Pro`
     : '';
   const userPart = params?.userName ? ` Sou ${params.userName}.` : '';
-  const msg = encodeURIComponent(
+  return buildSupportWhatsAppUrl(
     `Olá! Gostaria de fazer upgrade para o plano Gestão Total Pro (R$ 79,90/mês)${empresaPart}${featurePart}.${userPart}`
   );
-  return `https://wa.me/${supportPhone}?text=${msg}`;
 }

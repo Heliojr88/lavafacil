@@ -12,6 +12,8 @@ import {
   CreditCard,
   Crown,
   Droplets,
+  Eye,
+  EyeOff,
   FileText,
   Lock,
   Mail,
@@ -28,8 +30,12 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { useLavaFacil } from '../context/LavaFacilContext';
 import { formatPhoneMask } from '../data/fipeCatalog';
+import { OPERATOR_LEGAL_INFO, buildSupportWhatsAppUrl } from '../data/legalInfo';
 import { EmpresaPlan } from '../types/lavafacil';
+import { normalizeUsername } from '../utils/auth';
+import { APP_ROUTES } from '../utils/routes';
 import { BottomSheet } from './BottomSheet';
 
 // Insira aqui o link de checkout externo futuro (ex.: Asaas / Mercado Pago / Stripe) quando estiver pronto
@@ -37,6 +43,7 @@ const LINK_CHECKOUT_FUTURO = '';
 
 interface LandingPageProps {
   onGoToLogin: () => void;
+  onNavigate?: (path: string) => void;
 }
 
 type DemoTabId = 'patio' | 'caixa' | 'maquininha' | 'pdf';
@@ -263,17 +270,24 @@ function formatBrl(val: number): string {
   });
 }
 
-export function LandingPage({ onGoToLogin }: LandingPageProps) {
+export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
+  const { registerEmpresa } = useLavaFacil();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Modal de pré-cadastro na Landing Page
+  // Modal de cadastro real na Landing Page
   const [signupModalOpen, setSignupModalOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] =
     useState<EmpresaPlan>('patio_organizado');
   const [leadName, setLeadName] = useState('');
   const [leadShopName, setLeadShopName] = useState('');
+  const [leadCnpj, setLeadCnpj] = useState('');
   const [leadWhatsapp, setLeadWhatsapp] = useState('');
   const [leadEmail, setLeadEmail] = useState('');
+  const [leadUsername, setLeadUsername] = useState('');
+  const [leadPassword, setLeadPassword] = useState('');
+  const [showLeadPassword, setShowLeadPassword] = useState(false);
+  const [acceptedLegal, setAcceptedLegal] = useState(false);
+  const [isRegistering, setIsRegistering] = useState(false);
   const [leadError, setLeadError] = useState('');
   const [preSignupNotice, setPreSignupNotice] = useState<{
     shopName: string;
@@ -328,14 +342,17 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
     setSignupModalOpen(true);
   };
 
-  const handlePreSignupSubmit = (e: React.FormEvent) => {
+  const handlePreSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isRegistering) return;
     setLeadError('');
 
     const cleanName = leadName.trim();
     const cleanShop = leadShopName.trim();
+    const cleanCnpj = leadCnpj.trim();
     const whatsappDigits = leadWhatsapp.replace(/\D/g, '');
     const cleanEmail = leadEmail.trim();
+    const cleanUser = normalizeUsername(leadUsername);
 
     if (cleanName.length < 2) {
       setLeadError('Informe o seu nome completo.');
@@ -353,6 +370,20 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
       setLeadError('Informe um e-mail válido.');
       return;
     }
+    if (cleanUser.length < 3) {
+      setLeadError('Defina um usuário de acesso com pelo menos 3 caracteres.');
+      return;
+    }
+    if (leadPassword.trim().length < 6) {
+      setLeadError('A senha de acesso deve ter no mínimo 6 caracteres.');
+      return;
+    }
+    if (!acceptedLegal) {
+      setLeadError(
+        'Para continuar, confirme a leitura dos Termos de Uso e da Política de Privacidade.'
+      );
+      return;
+    }
 
     // Sem redirecionamento externo enquanto LINK_CHECKOUT_FUTURO estiver vazio
     if (LINK_CHECKOUT_FUTURO) {
@@ -360,17 +391,44 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
       return;
     }
 
-    const planTitle =
-      selectedPlan === 'gestao_total'
-        ? 'Gestão Total Pro'
-        : 'Pátio Organizado';
+    setIsRegistering(true);
+    try {
+      const result = await registerEmpresa({
+        nomeFantasia: cleanShop,
+        cnpj: cleanCnpj,
+        nomeDono: cleanName,
+        email: cleanEmail,
+        telefone: leadWhatsapp.trim(),
+        plano: selectedPlan,
+        username: cleanUser,
+        password: leadPassword,
+        assinaturaMetodo: 'pix',
+      });
+      if (!result.ok) {
+        setLeadError(
+          result.error || 'Não foi possível concluir o cadastro agora.'
+        );
+        return;
+      }
 
-    setSignupModalOpen(false);
-    setPreSignupNotice({ shopName: cleanShop, planTitle });
-    setLeadName('');
-    setLeadShopName('');
-    setLeadWhatsapp('');
-    setLeadEmail('');
+      const planTitle =
+        selectedPlan === 'gestao_total'
+          ? 'Gestão Total Pro'
+          : 'Pátio Organizado';
+
+      setSignupModalOpen(false);
+      setPreSignupNotice({ shopName: cleanShop, planTitle });
+      setLeadName('');
+      setLeadShopName('');
+      setLeadCnpj('');
+      setLeadWhatsapp('');
+      setLeadEmail('');
+      setLeadUsername('');
+      setLeadPassword('');
+      setAcceptedLegal(false);
+    } finally {
+      setIsRegistering(false);
+    }
   };
 
   return (
@@ -1519,7 +1577,7 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
           <div className="flex items-center gap-2">
             <Droplets className="h-4 w-4 text-primary" />
             <span className="font-display font-bold text-foreground">
-              LavaFácil SaaS
+              {OPERATOR_LEGAL_INFO.brandPlatformFull}
             </span>
             <span>· Gestão Inteligente para Lava-Jatos</span>
           </div>
@@ -1547,17 +1605,45 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
               Área de Membros
             </button>
             <a
-              href="https://wa.me/5511999990000?text=Ol%C3%A1!%20Gostaria%20de%20tirar%20uma%20d%C3%BAvida%20sobre%20o%20LavaF%C3%A1cil%20SaaS."
+              href={APP_ROUTES.PRIVACY}
+              onClick={(e) => {
+                if (onNavigate) {
+                  e.preventDefault();
+                  onNavigate(APP_ROUTES.PRIVACY);
+                }
+              }}
+              className="hover:text-foreground hover:underline"
+            >
+              Privacidade
+            </a>
+            <a
+              href={APP_ROUTES.TERMS}
+              onClick={(e) => {
+                if (onNavigate) {
+                  e.preventDefault();
+                  onNavigate(APP_ROUTES.TERMS);
+                }
+              }}
+              className="hover:text-foreground hover:underline"
+            >
+              Termos de Uso
+            </a>
+            <a
+              href={buildSupportWhatsAppUrl(
+                'Olá! Gostaria de tirar uma dúvida sobre o LavaFácil SaaS.'
+              )}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-semibold text-emerald-400 hover:underline"
+              className="inline-flex items-center gap-1 font-semibold text-emerald-500 hover:underline dark:text-emerald-400"
             >
               <MessageCircle className="h-3.5 w-3.5" />
               <span>Suporte WhatsApp</span>
             </a>
           </div>
 
-          <p>© 2026 LavaFácil SaaS. Todos os direitos reservados.</p>
+          <p>
+            © 2026 {OPERATOR_LEGAL_INFO.nomeFantasia} · {OPERATOR_LEGAL_INFO.brandPlatformFull}.
+          </p>
         </div>
       </footer>
 
@@ -1697,23 +1783,42 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="lead-shop"
-              className="mb-1.5 block text-xs font-semibold text-foreground"
-            >
-              Nome do lava-jato *
-            </label>
-            <div className="relative">
-              <Building2 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="lead-shop"
+                className="mb-1.5 block text-xs font-semibold text-foreground"
+              >
+                Nome do lava-jato *
+              </label>
+              <div className="relative">
+                <Building2 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  id="lead-shop"
+                  type="text"
+                  required
+                  value={leadShopName}
+                  onChange={(e) => setLeadShopName(e.target.value)}
+                  placeholder="Ex: Estética Automotiva Brilho"
+                  className="luxury-input min-h-[46px] w-full rounded-xl pr-3 pl-10 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="lead-cnpj"
+                className="mb-1.5 block text-xs font-semibold text-foreground"
+              >
+                CNPJ (opcional)
+              </label>
               <input
-                id="lead-shop"
+                id="lead-cnpj"
                 type="text"
-                required
-                value={leadShopName}
-                onChange={(e) => setLeadShopName(e.target.value)}
-                placeholder="Ex: Estética Automotiva Brilho"
-                className="luxury-input min-h-[46px] w-full rounded-xl pr-3 pl-10 text-sm"
+                value={leadCnpj}
+                onChange={(e) => setLeadCnpj(e.target.value)}
+                placeholder="00.000.000/0001-00"
+                className="luxury-input font-kpi min-h-[46px] w-full rounded-xl px-3.5 text-sm"
               />
             </div>
           </div>
@@ -1736,7 +1841,7 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
                   onChange={(e) =>
                     setLeadWhatsapp(formatPhoneMask(e.target.value))
                   }
-                  placeholder="(11) 99999-9999"
+                  placeholder="(61) 99999-9999"
                   className="luxury-input font-kpi min-h-[46px] w-full rounded-xl pr-3 pl-10 text-sm"
                 />
               </div>
@@ -1764,11 +1869,117 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
             </div>
           </div>
 
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="lead-username"
+                className="mb-1.5 block text-xs font-semibold text-foreground"
+              >
+                Usuário de acesso *
+              </label>
+              <div className="relative">
+                <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  id="lead-username"
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={leadUsername}
+                  onChange={(e) =>
+                    setLeadUsername(normalizeUsername(e.target.value))
+                  }
+                  placeholder="Ex: autolava"
+                  className="luxury-input font-kpi min-h-[46px] w-full rounded-xl pr-3 pl-10 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="lead-password"
+                className="mb-1.5 block text-xs font-semibold text-foreground"
+              >
+                Senha de acesso *
+              </label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  id="lead-password"
+                  type={showLeadPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={leadPassword}
+                  onChange={(e) => setLeadPassword(e.target.value)}
+                  placeholder="Mínimo 6 caracteres"
+                  className="luxury-input min-h-[46px] w-full rounded-xl pr-10 pl-10 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowLeadPassword((prev) => !prev)}
+                  aria-label={
+                    showLeadPassword ? 'Ocultar senha' : 'Mostrar senha'
+                  }
+                  className="absolute top-1/2 right-1 flex min-h-[38px] min-w-[38px] -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+                >
+                  {showLeadPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-background/60 p-3 text-xs leading-relaxed text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={acceptedLegal}
+              onChange={(e) => setAcceptedLegal(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-primary"
+            />
+            <span>
+              Li e concordo com os{' '}
+              <a
+                href={APP_ROUTES.TERMS}
+                onClick={(e) => {
+                  if (onNavigate) {
+                    e.preventDefault();
+                    setSignupModalOpen(false);
+                    onNavigate(APP_ROUTES.TERMS);
+                  }
+                }}
+                className="font-semibold text-sky-700 hover:underline dark:text-primary"
+              >
+                Termos de Uso
+              </a>{' '}
+              e a{' '}
+              <a
+                href={APP_ROUTES.PRIVACY}
+                onClick={(e) => {
+                  if (onNavigate) {
+                    e.preventDefault();
+                    setSignupModalOpen(false);
+                    onNavigate(APP_ROUTES.PRIVACY);
+                  }
+                }}
+                className="font-semibold text-sky-700 hover:underline dark:text-primary"
+              >
+                Política de Privacidade (LGPD)
+              </a>
+              .
+            </span>
+          </label>
+
           <button
             type="submit"
-            className="btn-luxury-primary flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-extrabold"
+            disabled={isRegistering}
+            className="btn-luxury-primary flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-extrabold disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <span>Cadastrar meu Lava-Jato</span>
+            <span>
+              {isRegistering ? 'Criando conta...' : 'Cadastrar meu Lava-Jato'}
+            </span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>

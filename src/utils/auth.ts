@@ -62,7 +62,7 @@ async function derivePbkdf2Hex(
   iterations: number
 ): Promise<string> {
   const enc = new TextEncoder();
-  const keyMaterial = await window.crypto.subtle.importKey(
+  const keyMaterial = await globalThis.crypto.subtle.importKey(
     'raw',
     enc.encode(password),
     'PBKDF2',
@@ -70,7 +70,7 @@ async function derivePbkdf2Hex(
     ['deriveBits']
   );
   const saltBuffer = new Uint8Array(salt).buffer;
-  const derivedBits = await window.crypto.subtle.deriveBits(
+  const derivedBits = await globalThis.crypto.subtle.deriveBits(
     {
       name: 'PBKDF2',
       salt: saltBuffer,
@@ -85,12 +85,12 @@ async function derivePbkdf2Hex(
 
 export async function hashPasswordSecure(password: string): Promise<string> {
   if (
-    typeof window !== 'undefined' &&
-    window.crypto?.subtle &&
-    typeof window.crypto.getRandomValues === 'function'
+    typeof globalThis !== 'undefined' &&
+    globalThis.crypto?.subtle &&
+    typeof globalThis.crypto.getRandomValues === 'function'
   ) {
     const salt = new Uint8Array(16);
-    window.crypto.getRandomValues(salt);
+    globalThis.crypto.getRandomValues(salt);
     const derivedHex = await derivePbkdf2Hex(password, salt, PBKDF2_ITERATIONS);
     return `${PBKDF2_PREFIX}$${PBKDF2_ITERATIONS}$${bytesToHex(salt)}$${derivedHex}`;
   }
@@ -108,7 +108,7 @@ export async function verifyPasswordAsync(
     const iterations = Number(parts[1]) || PBKDF2_ITERATIONS;
     const saltHex = parts[2];
     const expectedHex = parts[3];
-    if (!saltHex || !expectedHex || !window.crypto?.subtle) return false;
+    if (!saltHex || !expectedHex || !globalThis.crypto?.subtle) return false;
     const derivedHex = await derivePbkdf2Hex(
       rawPassword,
       hexToBytes(saltHex),

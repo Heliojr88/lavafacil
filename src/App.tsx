@@ -32,18 +32,19 @@ import { AdminAlertsSheet } from './components/AdminAlertsSheet';
 import { SuperAdminDashboard } from './components/SuperAdminDashboard';
 import { EmpresaLockScreen } from './components/EmpresaLockScreen';
 import { ForcePasswordChangeScreen } from './components/ForcePasswordChangeScreen';
+import { PrivacyPolicyPage } from './components/PrivacyPolicyPage';
+import { TermsOfUsePage } from './components/TermsOfUsePage';
+import { NotFoundPage } from './components/NotFoundPage';
 import { ProUpgradeGate } from './components/ProUpgradeGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SEED_EMPRESA_A_ID } from './data/seedData';
 import { isEmpresaExpired } from './utils/plans';
-
-type PublicView = 'landing' | 'login';
-
-function getPublicViewFromPath(pathname: string): PublicView {
-  const clean = pathname.replace(/\/+$/, '');
-  if (clean === '/login') return 'login';
-  return 'landing';
-}
+import {
+  APP_ROUTES,
+  normalizePathname,
+  resolveAppRoute,
+} from './utils/routes';
+import { IS_DEMO_MODE_ENABLED } from './utils/appConfig';
 
 const ADMIN_NAV_ITEMS: {
   id: AppTab;
@@ -101,23 +102,23 @@ function LavaFacilShell() {
   const [dismissedAnnouncementAt, setDismissedAnnouncementAt] = useState<
     string | null
   >(null);
-  const [publicView, setPublicView] = useState<PublicView>(() =>
-    getPublicViewFromPath(window.location.pathname)
+  const [currentPath, setCurrentPath] = useState<string>(() =>
+    normalizePathname(window.location.pathname)
   );
   const wasAuthenticatedRef = useRef<boolean>(Boolean(currentUser));
 
-  const navigatePublic = useCallback((view: PublicView) => {
-    setPublicView(view);
-    const targetPath = view === 'login' ? '/login' : '/';
-    if (window.location.pathname !== targetPath) {
-      window.history.pushState({}, '', targetPath);
+  const navigateTo = useCallback((path: string) => {
+    const normalized = normalizePathname(path);
+    setCurrentPath(normalized);
+    if (normalizePathname(window.location.pathname) !== normalized) {
+      window.history.pushState({}, '', normalized);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   useEffect(() => {
     const onPopState = () => {
-      setPublicView(getPublicViewFromPath(window.location.pathname));
+      setCurrentPath(normalizePathname(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -131,16 +132,25 @@ function LavaFacilShell() {
   }, [currentUser?.id, currentUser?.empresaId]);
 
   useEffect(() => {
+    const route = resolveAppRoute(currentPath);
     if (currentUser) {
       wasAuthenticatedRef.current = true;
+      if (route === 'login') {
+        setCurrentPath(APP_ROUTES.HOME);
+        window.history.replaceState({}, '', APP_ROUTES.HOME);
+      }
     } else if (wasAuthenticatedRef.current) {
       wasAuthenticatedRef.current = false;
-      setPublicView('login');
-      if (window.location.pathname !== '/login') {
-        window.history.replaceState({}, '', '/login');
+      if (route !== 'privacy' && route !== 'terms') {
+        setCurrentPath(APP_ROUTES.LOGIN);
+        if (normalizePathname(window.location.pathname) !== APP_ROUTES.LOGIN) {
+          window.history.replaceState({}, '', APP_ROUTES.LOGIN);
+        }
       }
     }
-  }, [currentUser]);
+  }, [currentUser, currentPath]);
+
+  const routeView = resolveAppRoute(currentPath);
 
   const visibleNavItems = useMemo(() => {
     if (isAdmin) return ADMIN_NAV_ITEMS;
@@ -197,20 +207,51 @@ function LavaFacilShell() {
 
   return (
     <>
-      {!currentUser ? (
-        publicView === 'landing' ? (
-          <LandingPage onGoToLogin={() => navigatePublic('login')} />
+      {routeView === 'privacy' ? (
+        <PrivacyPolicyPage
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          isAuthenticated={Boolean(currentUser)}
+          onNavigate={navigateTo}
+        />
+      ) : routeView === 'terms' ? (
+        <TermsOfUsePage
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          isAuthenticated={Boolean(currentUser)}
+          onNavigate={navigateTo}
+        />
+      ) : routeView === 'not_found' ? (
+        <NotFoundPage
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          isAuthenticated={Boolean(currentUser)}
+          invalidPath={currentPath}
+          onNavigate={navigateTo}
+        />
+      ) : !currentUser ? (
+        routeView === 'home' ? (
+          <LandingPage
+            onGoToLogin={() => navigateTo(APP_ROUTES.LOGIN)}
+            onNavigate={navigateTo}
+          />
         ) : (
-          <LoginScreen onBackToLanding={() => navigatePublic('landing')} />
+          <LoginScreen
+            onBackToLanding={() => navigateTo(APP_ROUTES.HOME)}
+            onNavigate={navigateTo}
+          />
         )
-      ) : isSuperAdmin ? (
-        <SuperAdminDashboard key={currentUser.id} />
       ) : isEmpresaLocked ? (
-        <EmpresaLockScreen key={`${currentUser.id}:${currentUser.empresaId}`} />
+        <EmpresaLockScreen
+          key={`${currentUser.id}:${currentUser.empresaId}`}
+          onNavigate={navigateTo}
+        />
       ) : mustChangePassword ? (
         <ForcePasswordChangeScreen
           key={`${currentUser.id}:${currentUser.empresaId}:pw`}
         />
+      ) : isSuperAdmin ? (
+        <SuperAdminDashboard key={currentUser.id} />
       ) : (
         <div
           key={`${currentUser.id}:${currentUser.empresaId}`}
@@ -468,8 +509,10 @@ function LavaFacilShell() {
                 renderActiveScreen()
               )}
 
-              {/* Admin-only subtle footer to reset demo data (apenas na empresa modelo) */}
-              {isAdmin && currentUser?.empresaId === SEED_EMPRESA_A_ID && (
+              {/* Admin-only subtle footer to reset demo data (apenas na empresa modelo quando modo demo está ativo) */}
+              {IS_DEMO_MODE_ENABLED &&
+                isAdmin &&
+                currentUser?.empresaId === SEED_EMPRESA_A_ID && (
                 <footer className="no-print mt-8 border-t border-border pt-4 text-center">
                   {!confirmReset ? (
                     <button

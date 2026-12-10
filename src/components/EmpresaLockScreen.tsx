@@ -10,7 +10,9 @@ import {
   Sun,
 } from 'lucide-react';
 import { useLavaFacil } from '../context/LavaFacilContext';
+import { OPERATOR_LEGAL_INFO, buildSupportWhatsAppUrl } from '../data/legalInfo';
 import { getEmpresaPlanFullLabel, isEmpresaExpired } from '../utils/plans';
+import { APP_ROUTES } from '../utils/routes';
 
 function formatDueDateBR(ymd?: string): string {
   if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd.trim())) return '';
@@ -18,7 +20,11 @@ function formatDueDateBR(ymd?: string): string {
   return `${d}/${m}/${y}`;
 }
 
-export function EmpresaLockScreen() {
+interface EmpresaLockScreenProps {
+  onNavigate?: (path: string) => void;
+}
+
+export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
   const {
     activeEmpresa,
     justRegisteredEmpresa,
@@ -37,8 +43,7 @@ export function EmpresaLockScreen() {
   const rawDueDate =
     activeEmpresa?.assinaturaProximoVencimento || activeEmpresa?.dueDate;
   const dueDateLabel = formatDueDateBR(rawDueDate);
-  const supportPhoneDigits = '5511999990000';
-  const supportMsg = encodeURIComponent(
+  const supportWhatsappUrl = buildSupportWhatsAppUrl(
     `Olá! Preciso de suporte sobre o acesso do lava-jato "${activeEmpresa?.nomeFantasia || ''}" no LavaFácil.`
   );
 
@@ -163,7 +168,7 @@ export function EmpresaLockScreen() {
 
           <div className="mt-6 space-y-2.5">
             <a
-              href={`https://wa.me/${supportPhoneDigits}?text=${supportMsg}`}
+              href={supportWhatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="btn-luxury-primary flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm"
@@ -185,9 +190,38 @@ export function EmpresaLockScreen() {
           </div>
         </div>
 
-        <p className="mt-4 text-center text-xs text-muted-foreground">
-          LavaFácil · Plataforma SaaS para Lava-Jatos
-        </p>
+        <div className="mt-4 flex flex-col items-center justify-center gap-1.5 text-center text-xs text-muted-foreground sm:flex-row sm:gap-3">
+          <span>
+            {OPERATOR_LEGAL_INFO.brandPlatform} · {OPERATOR_LEGAL_INFO.nomeFantasia}
+          </span>
+          <div className="flex items-center gap-3">
+            <a
+              href={APP_ROUTES.PRIVACY}
+              onClick={(e) => {
+                if (onNavigate) {
+                  e.preventDefault();
+                  onNavigate(APP_ROUTES.PRIVACY);
+                }
+              }}
+              className="hover:text-foreground hover:underline"
+            >
+              Política de Privacidade
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href={APP_ROUTES.TERMS}
+              onClick={(e) => {
+                if (onNavigate) {
+                  e.preventDefault();
+                  onNavigate(APP_ROUTES.TERMS);
+                }
+              }}
+              className="hover:text-foreground hover:underline"
+            >
+              Termos de Uso
+            </a>
+          </div>
+        </div>
       </div>
     </div>
   );

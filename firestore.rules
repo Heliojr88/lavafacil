@@ -25,7 +25,9 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      return isActiveUsuario() && currentUsuario().perfil == 'super_admin';
+      return isActiveUsuario()
+        && !mustChangePasswordActive()
+        && currentUsuario().perfil == 'super_admin';
     }
 
     function isValidId(id) {
@@ -489,11 +491,17 @@ service cloud.firestore {
         && isValidUsuario(incoming())
         && incoming().id == userId
         && (
-          // Super Admin autenticado pelo e-mail mestre da plataforma ou já ativo
+          // Super Admin autenticado pelo e-mail oficial ou legado compatível
           (
             request.auth.uid == userId
             && incoming().perfil == 'super_admin'
-            && request.auth.token.email == 'superadmin@lavafacil.app'
+            && incoming().ativo == true
+            && incoming().empresaId == 'plataforma'
+            && request.auth.token.email in ['hjdf1988@gmail.com', 'superadmin@lavafacil.app']
+            && (
+              request.auth.token.email != 'hjdf1988@gmail.com'
+              || (('mustChangePassword' in incoming()) && incoming().mustChangePassword == true)
+            )
           )
           || (isSuperAdmin() && incoming().perfil in ['admin', 'caixa', 'funcionario'])
           // Auto-cadastro inicial do dono vinculado à própria empresa recém-criada
@@ -535,9 +543,6 @@ service cloud.firestore {
               )
               || (
                 isActiveUsuario()
-                && currentUsuario().perfil in ['funcionario', 'caixa', 'admin']
-                && currentUsuario().empresaId == existing().empresaId
-                && isEmpresaAtiva(existing().empresaId)
                 && request.auth.uid == userId
                 && incoming().perfil == existing().perfil
                 && incoming().ativo == existing().ativo
@@ -549,10 +554,23 @@ service cloud.firestore {
                     && existing().mustChangePassword == true
                     && incoming().mustChangePassword == false
                     && incoming().diff(existing()).affectedKeys().hasOnly(['mustChangePassword'])
+                    && (
+                      (
+                        currentUsuario().perfil == 'super_admin'
+                        && existing().empresaId == 'plataforma'
+                      )
+                      || (
+                        currentUsuario().perfil in ['funcionario', 'caixa', 'admin']
+                        && currentUsuario().empresaId == existing().empresaId
+                        && isEmpresaAtiva(existing().empresaId)
+                      )
+                    )
                   )
                   || (
                     !mustChangePasswordActive()
                     && currentUsuario().perfil == 'funcionario'
+                    && currentUsuario().empresaId == existing().empresaId
+                    && isEmpresaAtiva(existing().empresaId)
                     && (!('mustChangePassword' in incoming()) || incoming().mustChangePassword == false)
                   )
                 )

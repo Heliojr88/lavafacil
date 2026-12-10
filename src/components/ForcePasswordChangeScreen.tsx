@@ -42,7 +42,9 @@ export function ForcePasswordChangeScreen() {
     : !currentPassword || newPassword !== currentPassword;
 
   const roleLabel =
-    currentUser?.role === 'admin'
+    currentUser?.role === 'super_admin'
+      ? 'Super Admin'
+      : currentUser?.role === 'admin'
       ? 'Administrador'
       : currentUser?.role === 'caixa'
       ? 'Caixa'

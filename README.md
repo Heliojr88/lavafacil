@@ -81,14 +81,25 @@ VITE_FIREBASE_PROJECT_ID="seu-projeto"
 VITE_FIREBASE_STORAGE_BUCKET="seu-projeto.firebasestorage.app"
 VITE_FIREBASE_MESSAGING_SENDER_ID="seu-sender-id"
 VITE_FIREBASE_APP_ID="seu-app-id"
-VITE_FIREBASE_FIRESTORE_DATABASE_ID="seu-database-id"
+VITE_FIREBASE_FIRESTORE_DATABASE_ID="ai-studio-lavafcil-cc4c4be8-1fc9-4e4b-9372-9c13407368b5"
+
+# Produção vs. Demonstração (padrão: "false")
+VITE_ENABLE_DEMO_QUICK_LOGIN="false"
 ```
 
 No Console do Firebase:
 1. Ative o provedor **E-mail/Senha** em **Authentication > Sign-in method**.
-2. Publique as regras de segurança definidas em `firestore.rules`.
+2. Publique as regras de segurança definidas em `firestore.rules` (em **Firestore Database > Regras**).
 
-### 4. Comandos Disponíveis
+### 4. Modo Produção vs. Modo Demonstração (`VITE_ENABLE_DEMO_QUICK_LOGIN`)
+- **Produção (`"false"` ou variável ausente — padrão):**
+  - O card **"Acesso Rápido para Teste"** e as credenciais de demonstração (`123456`) ficam ocultos na tela de login, assim como o botão de restaurar dados de exemplo.
+  - A criação automática de contas demo (`admin@lavafacil.app`, `caixa@lavafacil.app`, etc.) e lojas fictícias no Firestore/localStorage é desativada.
+  - Para o primeiro acesso administrativo da operadora (**H. G. DE L. JUNIOR & L. L. R. DOS S. LIMA LTDA / ARCO E FLECHA DIGITAL**), utilize o Super Admin oficial `hjdf1988@gmail.com` (senha inicial `123456` com troca obrigatória no primeiro acesso via `mustChangePassword: true` — também compatível com `superadmin@lavafacil.app` caso já provisionado). No primeiro login, o sistema inicializa automaticamente `usuarios/{uid}` e bloqueia todas as telas e coleções até a definição de uma nova senha segura; após a troca, `plataforma_config/perfil_operadora` é inicializado sem criar dados fictícios de clientes.
+- **Homologação / Demo (`"true"`):**
+  - Habilita os atalhos de acesso rápido na tela de login e o seed inicial apenas para ambientes internos de demonstração e testes locais.
+
+### 5. Comandos Disponíveis
 ```bash
 # Ambiente de desenvolvimento (porta 3000)
 npm run dev
@@ -105,15 +116,93 @@ npm run build
 ## 🔒 Segurança e Isolamento no Servidor (`firestore.rules`)
 
 - **Isolamento Multi-Tenant (`empresaId`):** Todas as coleções operacionais (`empresa_config`, `usuarios`, `clientes_veiculos`, `atendimentos`, `financeiro_movimentacoes`, `estoque` e `mensagens_alertas`) validam no servidor que o usuário pertence àquela empresa e bloqueiam trocas de `empresaId` ou leituras cruzadas.
+- **Troca Obrigatória de Senha (`mustChangePassword`):** Enquanto `mustChangePassword == true` no documento `usuarios/{uid}`, as regras do Firestore bloqueiam leituras e gravações nas coleções operacionais e permitem apenas a atualização controlada pelo próprio usuário para concluir a definição da nova senha.
 - **Vencimento e Bloqueio Real no Servidor (`dueAt`):** Além do bloqueio visual no app (`EmpresaLockScreen`), as regras exigem `status == 'ativo'`, `ativo == true` e `request.time <= dueAt` (`Timestamp` salvo para `23:59:59` do dia de vencimento). Apenas o `super_admin` pode alterar `dueAt`, planos e renovações na coleção `empresas`.
 - **Concorrência Segura:** Avanços de status, pagamentos no caixa e estornos utilizam transações atômicas (`runTransaction`) com controle de versão.
 
 ---
 
-## ✅ Checklist Rápido Antes do 1º Cliente Piloto
+## 💾 Backup e Exportações Agendadas do Cloud Firestore
 
-1. **Isolamento entre empresas (`empresaId`):** Cadastre uma placa exclusiva na Empresa A, entre em outra empresa (ou aba anônima) e confirme que placa, financeiro e cabeçalho/CNPJ do PDF não se misturam.
-2. **Caixa, Desconto e Cartão:** Logado como `caixa`, teste aplicar um desconto (confirmando a solicitação de login/senha do Administrador sem encerrar a sessão do Caixa) e conclua um pagamento no Cartão verificando a taxa como acréscimo.
-3. **Estorno exclusivo do Admin:** Logado como `admin`, estorne uma lavagem concluída informando o motivo e confirme o lançamento de saída no financeiro e o cancelamento da comissão vinculada.
-4. **Bloqueio e Renovação (+30 dias):** Pelo Super Admin, ajuste o vencimento de uma loja de teste para ontem, confirme o bloqueio ativo para o dono e clique em **Confirmar Pagamento (+30d)** para validar a liberação imediata.
+O código da aplicação não executa backups automáticos; em produção, configure backups gerenciados e/ou exportações agendadas diretamente no **Google Cloud** para o banco `ai-studio-lavafcil-cc4c4be8-1fc9-4e4b-9372-9c13407368b5`:
 
+### Opção A — Backups Gerenciados do Cloud Firestore (Recomendado)
+Ative backups diários ou semanais diretamente no banco pelo **Google Cloud CLI (`gcloud`)**:
+
+```bash
+# Defina o projeto do Firebase/GCP (ex.: gen-lang-client-0232127514)
+export PROJECT_ID="<SEU_PROJECT_ID>"
+export DATABASE_ID="ai-studio-lavafcil-cc4c4be8-1fc9-4e4b-9372-9c13407368b5"
+
+# Exemplo: backup diário com retenção de 7 dias
+gcloud firestore backups schedules create \
+  --project="$PROJECT_ID" \
+  --database="$DATABASE_ID" \
+  --recurrence="daily" \
+  --retention="7d"
+```
+
+### Opção B — Exportação Agendada para Cloud Storage (Bucket GCS)
+1. **Crie um bucket dedicado com retenção/ciclo de vida (ex.: apagar após 30 dias):**
+   ```bash
+   export BACKUP_BUCKET="gs://${PROJECT_ID}-firestore-backups"
+   gcloud storage buckets create "$BACKUP_BUCKET" --project="$PROJECT_ID" --location="southamerica-east1" --uniform-bucket-level-access
+   ```
+2. **Garanta as permissões na conta de serviço do Cloud Scheduler / App Engine:**
+   - `roles/datastore.importExportAdmin` no projeto.
+   - `roles/storage.objectAdmin` no bucket de backup.
+3. **Execute uma exportação manual de teste:**
+   ```bash
+   gcloud firestore export "${BACKUP_BUCKET}/manual-$(date +%F)" \
+     --project="$PROJECT_ID" \
+     --database="$DATABASE_ID"
+   ```
+4. **Agende via Cloud Scheduler + Cloud Run / Cloud Functions (ou workflow diário às 03:00 BRT)** invocando o endpoint `exportDocuments` para `${BACKUP_BUCKET}/daily/$(date)`.
+5. **Procedimento de restauração (se necessário):**
+   ```bash
+   gcloud firestore import "${BACKUP_BUCKET}/<PASTA_DO_BACKUP>" \
+     --project="$PROJECT_ID" \
+     --database="$DATABASE_ID"
+   ```
+
+---
+
+## 🧹 Limpeza Pré-Produção (Firestore + Firebase Auth + LocalStorage)
+
+Antes de cadastrar o primeiro cliente pagante em produção (`VITE_ENABLE_DEMO_QUICK_LOGIN="false"`):
+
+1. **Backup Prévio (Obrigatório):**
+   - Execute a exportação/backup no GCP (opções acima) ou gere o arquivo JSON em **Painel Super Admin > Limpeza / Produção > Baixar Backup JSON**.
+2. **Limpeza Automática em Produção e pelo Painel Super Admin:**
+   - Com `VITE_ENABLE_DEMO_QUICK_LOGIN="false"`, o app **não** cria lojas ou usuários fictícios automaticamente e remove resíduos demo do `localStorage`/`sessionStorage` na inicialização, preservando apenas o Super Admin e os dados da operadora (**ARCO E FLECHA DIGITAL / CNPJ 59.242.686/0001-70**).
+   - No **Painel Super Admin > Limpeza / Produção**, faça a revisão do inventário e execute a remoção segura dos registros de teste em `empresas`, `empresa_config`, `usuarios/{uid}` (exceto `super_admin`) e `plataforma_config/aviso_global`.
+3. **Conferência Complementar no Firebase Console:**
+   - **Firestore (`ai-studio-lavafcil-cc4c4be8-1fc9-4e4b-9372-9c13407368b5`):** caso a base tenha sido populada em modo demo anteriormente, remova documentos residuais cujo `empresaId` seja `emp_modelo_a`, `emp_modelo_b` ou `emp_modelo_basico` nas coleções operacionais (`clientes_veiculos`, `atendimentos`, `financeiro_movimentacoes`, `estoque`, `mensagens_alertas`), pois as regras `firestore.rules` bloqueiam acesso do Super Admin a dados operacionais de lojas.
+   - **Firebase Authentication:** remova as contas de demonstração se existirem (`admin@lavafacil.app`, `joao@lavafacil.app`, `gabriel@lavafacil.app`, `patricia@lavafacil.app`, `caixa@lavafacil.app`, `rafael@lavafacil.app`, `adminb@lavafacil.app`, `basico@lavafacil.app`), preservando `hjdf1988@gmail.com`.
+
+---
+
+## 🧪 Roteiro de Validação Ao Vivo (Navegador + Firebase Console)
+
+Execute este roteiro em ambiente real conectado ao Firebase antes de liberar o sistema para clientes pagantes:
+
+1. **Publicação e Conferência das Regras (`firestore.rules`):**
+   - No **Firebase Console > Firestore Database > Regras**, confirme que o conteúdo publicado corresponde ao arquivo `firestore.rules` do repositório (incluindo isolamento por `empresaId`, checagem de `dueAt` e bloqueio quando `mustChangePassword == true`).
+2. **Acesso de Produção e Onboarding Comercial:**
+   - Confirme no build com `VITE_ENABLE_DEMO_QUICK_LOGIN="false"` que a tela `/login` **não** exibe o card "Acesso Rápido para Teste" nem senhas de exemplo.
+   - Na Landing Page (`/`), cadastre uma nova loja piloto: valide que ela entra com status `aguardando_aprovacao` e que o dono vê a tela de bloqueio (`EmpresaLockScreen`) até a liberação.
+   - Acesse com o Super Admin `hjdf1988@gmail.com` (no primeiro login com `123456`, confirme o bloqueio obrigatório em **"Definir Nova Senha"** e troque para a senha definitiva antes de liberar o painel), abra o `SuperAdminDashboard`, verifique os dados da operadora (**ARCO E FLECHA DIGITAL / CNPJ 59.242.686/0001-70**) e do responsável (**Hélio Gomes de Lima Júnior**) em **Perfil & Empresa**, e clique em **Confirmar Pagamento e Ativar (+30d)**. Confirme que a loja piloto passa a `ativo` e libera o acesso imediatamente.
+3. **Fluxo de Bloqueio por Vencimento e Renovação (+30 dias):**
+   - No `SuperAdminDashboard`, altere a data de vencimento de uma loja de teste para ontem e confirme o bloqueio visual (`EmpresaLockScreen`) e no servidor (`dueAt`).
+   - Clique em **Renovar (+30d) e Reativar** e confirme a liberação imediata para o proprietário.
+4. **Primeiro Acesso Obrigatório e Redefinição de Senha (`mustChangePassword`):**
+   - Logado como Administrador da loja, cadastre um funcionário na aba **Equipe** com uma senha inicial temporária (confirme o indicador de troca pendente).
+   - Em janela anônima, faça login com esse funcionário:
+     - Valide que a tela **"Definir Nova Senha"** (`ForcePasswordChangeScreen`) bloqueia dashboards, menus e rotas.
+     - No DevTools (aba *Network* / Console), confirme que listeners operacionais ficam suspensos enquanto `mustChangePassword == true`.
+     - Tente repetir a senha inicial (deve recusar) e depois defina uma nova senha válida: confirme que o acesso é liberado e `mustChangePassword` volta para `false`.
+   - Volte ao perfil do Administrador em **Equipe**, clique em **Redefinir Senha** para esse funcionário e valide no próximo login dele que `mustChangePassword` retorna para `true` e exige nova troca obrigatória.
+5. **Operação Multi-Tenant, Caixa, Desconto, Cartão e Estorno:**
+   - **Isolamento (`empresaId`):** Cadastre uma placa exclusiva na Empresa A, acesse outra empresa e confirme que placa, financeiro e CNPJ do PDF não se misturam.
+   - **Caixa, Desconto e Cartão:** Logado como `caixa`, tente aplicar desconto (confirmando que solicita login e senha do Administrador sem derrubar a sessão do Caixa) e receba um pagamento no Cartão conferindo a taxa como acréscimo.
+   - **Estorno exclusivo do Admin:** Logado como `admin`, estorne uma lavagem concluída informando o motivo e verifique a saída compensatória no financeiro e o cancelamento da comissão vinculada.

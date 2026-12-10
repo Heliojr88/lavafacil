@@ -19,13 +19,17 @@ import {
 } from 'lucide-react';
 import { useLavaFacil } from '../context/LavaFacilContext';
 import { formatPhoneDisplay } from '../data/fipeCatalog';
+import { OPERATOR_LEGAL_INFO, buildSupportWhatsAppUrl } from '../data/legalInfo';
+import { IS_DEMO_MODE_ENABLED } from '../utils/appConfig';
+import { APP_ROUTES } from '../utils/routes';
 import { BottomSheet } from './BottomSheet';
 
 interface LoginScreenProps {
   onBackToLanding?: () => void;
+  onNavigate?: (path: string) => void;
 }
 
-export function LoginScreen({ onBackToLanding }: LoginScreenProps) {
+export function LoginScreen({ onBackToLanding, onNavigate }: LoginScreenProps) {
   const {
     state,
     theme,
@@ -148,7 +152,11 @@ export function LoginScreen({ onBackToLanding }: LoginScreenProps) {
 
       {/* Main Responsive Container */}
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-10">
+        <div
+          className={`grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-10 ${
+            IS_DEMO_MODE_ENABLED ? '' : 'lg:items-center'
+          }`}
+        >
           {/* Brand Presentation Column */}
           <div className="text-center lg:col-span-5 lg:col-start-1 lg:row-start-1 lg:pt-2 lg:text-left">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/40 bg-primary/15 text-primary shadow-[0_0_24px_color-mix(in_oklch,var(--primary)_28%,transparent)] lg:mx-0">
@@ -177,7 +185,11 @@ export function LoginScreen({ onBackToLanding }: LoginScreenProps) {
           </div>
 
           {/* Auth Card Column (Área de Membros / Login) */}
-          <div className="space-y-4 lg:col-span-7 lg:col-start-6 lg:row-start-1 lg:row-span-2">
+          <div
+            className={`space-y-4 lg:col-span-7 lg:col-start-6 lg:row-start-1 ${
+              IS_DEMO_MODE_ENABLED ? 'lg:row-span-2' : ''
+            }`}
+          >
             {isInitialLoading ? (
               <div className="luxury-card space-y-4 rounded-2xl p-5 shadow-2xl">
                 <div className="h-4 w-40 animate-pulse rounded-md bg-background/80" />
@@ -227,7 +239,7 @@ export function LoginScreen({ onBackToLanding }: LoginScreenProps) {
                       autoComplete="username"
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder="Ex: admin, joao ou superadmin"
+                      placeholder="Digite seu usuário ou e-mail"
                       className="luxury-input min-h-[48px] w-full rounded-xl pr-4 pl-10 text-base"
                     />
                   </div>
@@ -286,121 +298,154 @@ export function LoginScreen({ onBackToLanding }: LoginScreenProps) {
             )}
           </div>
 
-          {/* Discreet Quick Test Access Card */}
-          <div className="luxury-card rounded-2xl p-4 lg:col-span-5 lg:col-start-1 lg:row-start-2">
-            <div className="mb-2.5 flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
-                <KeyRound className="h-3.5 w-3.5 text-primary" />
-                <span>Acesso Rápido para Teste</span>
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                1 clique para preencher
-              </span>
+          {/* Discreet Quick Test Access Card (only rendered when explicitly enabled in dev/test env) */}
+          {IS_DEMO_MODE_ENABLED && (
+            <div className="luxury-card rounded-2xl p-4 lg:col-span-5 lg:col-start-1 lg:row-start-2">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                  <KeyRound className="h-3.5 w-3.5 text-primary" />
+                  <span>Acesso Rápido para Teste</span>
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  1 clique para preencher
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleQuickFill('hjdf1988@gmail.com', '123456', 'Super Admin')
+                  }
+                  className="luxury-card-hover flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-border bg-background/55 px-3 py-2 text-left"
+                >
+                  <span className="flex items-center gap-1 text-xs font-bold text-foreground">
+                    <Crown className="h-3.5 w-3.5 text-accent" />
+                    <span>Super Admin</span>
+                  </span>
+                  <span className="font-kpi text-[11px] text-muted-foreground">
+                    hjdf1988@gmail.com · 123456
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleQuickFill('admin', '123456', 'Modelo A (Pro)')
+                  }
+                  className="luxury-card-hover flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-border bg-background/55 px-3 py-2 text-left"
+                >
+                  <span className="flex items-center gap-1 text-xs font-bold text-foreground">
+                    <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                    <span>Modelo A (Pro)</span>
+                  </span>
+                  <span className="font-kpi text-[11px] text-muted-foreground">
+                    admin · 123456
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleQuickFill('basico', '123456', 'Modelo Básico')
+                  }
+                  className="luxury-card-hover flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-border bg-background/55 px-3 py-2 text-left"
+                >
+                  <span className="flex items-center gap-1 text-xs font-bold text-foreground">
+                    <Building2 className="h-3.5 w-3.5 text-primary" />
+                    <span>Modelo Básico</span>
+                  </span>
+                  <span className="font-kpi text-[11px] text-muted-foreground">
+                    basico · 123456
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleQuickFill('joao', '123456', 'Funcionário Modelo A')
+                  }
+                  className="luxury-card-hover flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-border bg-background/55 px-3 py-2 text-left"
+                >
+                  <span className="flex items-center gap-1 text-xs font-bold text-foreground">
+                    <User className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Lavador Modelo A</span>
+                  </span>
+                  <span className="font-kpi text-[11px] text-muted-foreground">
+                    joao · 123456
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleQuickFill('caixa', '123456', 'Caixa Modelo A')
+                  }
+                  className="luxury-card-hover flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-border bg-background/55 px-3 py-2 text-left"
+                >
+                  <span className="flex items-center gap-1 text-xs font-bold text-foreground">
+                    <CreditCard className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Caixa Modelo A</span>
+                  </span>
+                  <span className="font-kpi text-[11px] text-muted-foreground">
+                    caixa · 123456
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleQuickFill('adminb', '123456', 'Modelo B Pendente')
+                  }
+                  className="luxury-card-hover flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-border bg-background/55 px-3 py-2 text-left"
+                >
+                  <span className="flex items-center gap-1 text-xs font-bold text-foreground">
+                    <Clock className="h-3.5 w-3.5 text-accent" />
+                    <span>Modelo B (Pendente)</span>
+                  </span>
+                  <span className="font-kpi text-[11px] text-muted-foreground">
+                    adminb · 123456
+                  </span>
+                </button>
+              </div>
             </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  handleQuickFill('superadmin', '123456', 'Super Admin')
-                }
-                className="luxury-card-hover flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-border bg-background/55 px-3 py-2 text-left"
-              >
-                <span className="flex items-center gap-1 text-xs font-bold text-foreground">
-                  <Crown className="h-3.5 w-3.5 text-accent" />
-                  <span>Super Admin</span>
-                </span>
-                <span className="font-kpi text-[11px] text-muted-foreground">
-                  superadmin · 123456
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  handleQuickFill('admin', '123456', 'Modelo A (Pro)')
-                }
-                className="luxury-card-hover flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-border bg-background/55 px-3 py-2 text-left"
-              >
-                <span className="flex items-center gap-1 text-xs font-bold text-foreground">
-                  <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-                  <span>Modelo A (Pro)</span>
-                </span>
-                <span className="font-kpi text-[11px] text-muted-foreground">
-                  admin · 123456
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  handleQuickFill('basico', '123456', 'Modelo Básico')
-                }
-                className="luxury-card-hover flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-border bg-background/55 px-3 py-2 text-left"
-              >
-                <span className="flex items-center gap-1 text-xs font-bold text-foreground">
-                  <Building2 className="h-3.5 w-3.5 text-primary" />
-                  <span>Modelo Básico</span>
-                </span>
-                <span className="font-kpi text-[11px] text-muted-foreground">
-                  basico · 123456
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  handleQuickFill('joao', '123456', 'Funcionário Modelo A')
-                }
-                className="luxury-card-hover flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-border bg-background/55 px-3 py-2 text-left"
-              >
-                <span className="flex items-center gap-1 text-xs font-bold text-foreground">
-                  <User className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Lavador Modelo A</span>
-                </span>
-                <span className="font-kpi text-[11px] text-muted-foreground">
-                  joao · 123456
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  handleQuickFill('caixa', '123456', 'Caixa Modelo A')
-                }
-                className="luxury-card-hover flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-border bg-background/55 px-3 py-2 text-left"
-              >
-                <span className="flex items-center gap-1 text-xs font-bold text-foreground">
-                  <CreditCard className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Caixa Modelo A</span>
-                </span>
-                <span className="font-kpi text-[11px] text-muted-foreground">
-                  caixa · 123456
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  handleQuickFill('adminb', '123456', 'Modelo B Pendente')
-                }
-                className="luxury-card-hover flex min-h-[48px] flex-col items-start justify-center rounded-xl border border-border bg-background/55 px-3 py-2 text-left"
-              >
-                <span className="flex items-center gap-1 text-xs font-bold text-foreground">
-                  <Clock className="h-3.5 w-3.5 text-accent" />
-                  <span>Modelo B (Pendente)</span>
-                </span>
-                <span className="font-kpi text-[11px] text-muted-foreground">
-                  adminb · 123456
-                </span>
-              </button>
-            </div>
-          </div>
+          )}
         </div>
       </main>
 
-      <footer className="pb-5 text-center text-xs text-muted-foreground">
-        LavaFácil · Plataforma SaaS Multi-Empresa
+      <footer className="pb-6 text-center text-xs text-muted-foreground">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-2 px-4 sm:flex-row sm:gap-4">
+          <span>
+            {OPERATOR_LEGAL_INFO.brandPlatform} · {OPERATOR_LEGAL_INFO.nomeFantasia}
+          </span>
+          <div className="flex items-center gap-3">
+            <a
+              href={APP_ROUTES.PRIVACY}
+              onClick={(e) => {
+                if (onNavigate) {
+                  e.preventDefault();
+                  onNavigate(APP_ROUTES.PRIVACY);
+                }
+              }}
+              className="hover:text-foreground hover:underline"
+            >
+              Política de Privacidade
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href={APP_ROUTES.TERMS}
+              onClick={(e) => {
+                if (onNavigate) {
+                  e.preventDefault();
+                  onNavigate(APP_ROUTES.TERMS);
+                }
+              }}
+              className="hover:text-foreground hover:underline"
+            >
+              Termos de Uso
+            </a>
+          </div>
+        </div>
       </footer>
 
       {/* Forgot Password Modal */}
@@ -408,12 +453,12 @@ export function LoginScreen({ onBackToLanding }: LoginScreenProps) {
         open={forgotOpen}
         onClose={closeForgotModal}
         title="Recuperar Senha"
-        subtitle="Solicite a redefinição do seu acesso"
+        subtitle="Orientação para redefinição do seu acesso"
       >
         {!forgotSent ? (
           <form onSubmit={handleForgotSubmit} className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Informe seu usuário ou e-mail cadastrado para registrar a solicitação de nova senha.
+              Informe seu usuário ou e-mail cadastrado para ver como redefinir sua senha com segurança.
             </p>
             <div>
               <label className="mb-1.5 block text-sm font-semibold text-foreground">
@@ -434,20 +479,42 @@ export function LoginScreen({ onBackToLanding }: LoginScreenProps) {
               type="submit"
               className="btn-electric flex min-h-[50px] w-full items-center justify-center rounded-xl px-4 text-sm"
             >
-              Solicitar Redefinição
+              Ver Instruções de Redefinição
             </button>
           </form>
         ) : (
           <div className="space-y-4">
             <div className="flex items-start gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/12 p-4 text-foreground">
               <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
-              <div className="text-sm">
-                <p className="font-bold">Solicitação registrada para "{forgotUser}"</p>
-                <p className="mt-1 text-muted-foreground">
-                  Se você for funcionário, peça ao administrador do seu lava-jato para verificar seu acesso.
+              <div className="space-y-1.5 text-sm">
+                <p className="font-bold">Como recuperar o acesso de "{forgotUser}"</p>
+                <p className="text-muted-foreground">
+                  <strong className="text-foreground">Funcionários e Caixa:</strong> solicite ao administrador do seu lava-jato que ative a troca obrigatória no menu{' '}
+                  <em>Equipe &rarr; Editar &rarr; Redefinir Senha</em>.
+                </p>
+                <p className="text-muted-foreground">
+                  <strong className="text-foreground">Proprietários:</strong> entre em contato com o suporte oficial pelo e-mail{' '}
+                  <a
+                    href={`mailto:${OPERATOR_LEGAL_INFO.emailOficial}`}
+                    className="font-semibold text-sky-700 hover:underline dark:text-primary"
+                  >
+                    {OPERATOR_LEGAL_INFO.emailOficial}
+                  </a>{' '}
+                  ou WhatsApp{' '}
+                  <a
+                    href={buildSupportWhatsAppUrl(
+                      `Olá! Preciso recuperar o acesso de proprietário para o usuário "${forgotUser}" no LavaFácil.`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+                  >
+                    {OPERATOR_LEGAL_INFO.responsavelTelefoneDisplay}
+                  </a>
                   {state.shopSettings.phone
-                    ? ` Contato cadastrado: ${formatPhoneDisplay(state.shopSettings.phone)}.`
+                    ? ` (telefone da loja: ${formatPhoneDisplay(state.shopSettings.phone)})`
                     : ''}
+                  .
                 </p>
               </div>
             </div>

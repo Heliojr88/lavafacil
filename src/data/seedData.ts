@@ -37,6 +37,17 @@ function daysAheadDate(daysAhead: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+export const PRIMARY_SUPER_ADMIN_EMAIL = 'hjdf1988@gmail.com';
+export const LEGACY_SUPER_ADMIN_EMAIL = 'superadmin@lavafacil.app';
+
+export function isSuperAdminEmail(email?: string | null): boolean {
+  const normalized = (email || '').trim().toLowerCase();
+  return (
+    normalized === PRIMARY_SUPER_ADMIN_EMAIL ||
+    normalized === LEGACY_SUPER_ADMIN_EMAIL
+  );
+}
+
 export function createSuperAdminSeed() {
   return {
     id: 'super-admin-1',
@@ -48,11 +59,13 @@ export function createSuperAdminSeed() {
     comissao: 0,
     telefone: '61991169226',
     ativo: true,
-    email: 'hjdf1988@gmail.com',
-    authEmail: 'superadmin@lavafacil.app',
+    email: PRIMARY_SUPER_ADMIN_EMAIL,
+    authEmail: PRIMARY_SUPER_ADMIN_EMAIL,
+    legacyAuthEmail: LEGACY_SUPER_ADMIN_EMAIL,
     cargo: 'Responsável / Sócio Administrador',
     escala: 'Ativo' as const,
     paymentNote: '',
+    mustChangePassword: true,
     passwordHash: hashPassword('123456'),
   };
 }

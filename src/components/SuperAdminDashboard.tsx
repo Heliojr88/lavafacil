@@ -10,7 +10,9 @@ import {
   Copy,
   CreditCard,
   Crown,
+  Database,
   DollarSign,
+  Download,
   Droplets,
   History,
   KeyRound,
@@ -26,6 +28,7 @@ import {
   ShieldBan,
   ShieldCheck,
   Sun,
+  Trash2,
   User,
   Users,
   Wrench,
@@ -55,6 +58,14 @@ import {
   isProPlan,
   normalizeEmpresaPlan,
 } from '../utils/plans';
+import {
+  DEMO_FIREBASE_AUTH_EMAILS,
+  isDemoEmpresaId,
+} from '../utils/storageCleanup';
+import {
+  buildPlatformBackupSnapshot,
+  ProductionCleanupResult,
+} from '../services/firestoreSync';
 import { usernameToFirebaseEmail } from '../lib/firebase';
 import { BottomSheet } from './BottomSheet';
 
@@ -104,7 +115,13 @@ function formatDueDatePtBr(ymd?: string): string {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
-function getDueStatus(ymd?: string): DueStatusInfo {
+function getDueStatus(
+  ymd?: string,
+  assinaturaStatus?: AssinaturaStatusPagamento
+): DueStatusInfo {
+  if (assinaturaStatus === 'isento') {
+    return { state: 'ok', diffDays: null, badgeText: 'Isento de cobrança' };
+  }
   if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
     return { state: 'none', diffDays: null, badgeText: 'Sem vencimento' };
   }
@@ -156,7 +173,9 @@ function buildSmartWhatsappUrl(
   const firstName = empresa.nomeDono.trim().split(' ')[0] || 'parceiro';
   const planTitle = getEmpresaPlanTitle(empresa.plano);
   const planPrice = getEmpresaPlanPrice(empresa.plano);
-  const dueFormatted = formatDueDatePtBr(empresa.dueDate);
+  const dueFormatted = formatDueDatePtBr(
+    empresa.assinaturaProximoVencimento || empresa.dueDate
+  );
 
   let text = '';
   if (empresa.status === 'aguardando_aprovacao') {
@@ -216,6 +235,8 @@ export function SuperAdminDashboard() {
     sendOwnerPasswordReset,
     savePlatformAnnouncement,
     saveSuperAdminProfileAndCompany,
+    cleanupTestEnvironment,
+    firebaseConfigured,
     logout,
   } = useLavaFacil();
 
@@ -274,6 +295,16 @@ export function SuperAdminDashboard() {
   const [modalNotes, setModalNotes] = useState('');
   const [modalRenewObs, setModalRenewObs] = useState('');
 
+  // Modal de Limpeza / Preparação para Produção
+  const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
+  const [selectedCleanupEmpIds, setSelectedCleanupEmpIds] = useState<string[]>([]);
+  const [cleanupRemoveAviso, setCleanupRemoveAviso] = useState(true);
+  const [cleanupBackupDownloaded, setCleanupBackupDownloaded] = useState(false);
+  const [cleanupConfirmText, setCleanupConfirmText] = useState('');
+  const [cleanupRunning, setCleanupRunning] = useState(false);
+  const [cleanupResult, setCleanupResult] =
+    useState<ProductionCleanupResult | null>(null);
+
   const usersByEmpresa = useMemo(() => {
     const map = new Map<string, typeof platformUsuarios>();
     for (const u of platformUsuarios) {
@@ -298,7 +329,10 @@ export function SuperAdminDashboard() {
       0
     );
     const vencendoOuVencidos = activeList.filter((emp) => {
-      const due = getDueStatus(emp.dueDate);
+      const due = getDueStatus(
+        emp.assinaturaProximoVencimento || emp.dueDate,
+        emp.assinaturaStatusPagamento
+      );
       return due.state === 'overdue' || due.state === 'soon';
     }).length;
 
@@ -311,7 +345,10 @@ export function SuperAdminDashboard() {
       .filter((emp) => {
         if (statusFilter === 'vencendo') {
           if (emp.status !== 'ativo') return false;
-          const due = getDueStatus(emp.dueDate);
+          const due = getDueStatus(
+            emp.assinaturaProximoVencimento || emp.dueDate,
+            emp.assinaturaStatusPagamento
+          );
           if (due.state !== 'overdue' && due.state !== 'soon') return false;
         } else if (statusFilter !== 'todos' && emp.status !== statusFilter) {
           return false;
@@ -488,6 +525,78 @@ export function SuperAdminDashboard() {
     }
   };
 
+  const openCleanupModal = () => {
+    const defaultIds = empresas
+      .filter((e) => isDemoEmpresaId(e.id))
+      .map((e) => e.id);
+    setSelectedCleanupEmpIds(defaultIds);
+    setCleanupRemoveAviso(Boolean(platformAnnouncement));
+    setCleanupBackupDownloaded(false);
+    setCleanupConfirmText('');
+    setCleanupResult(null);
+    setCleanupModalOpen(true);
+  };
+
+  const toggleCleanupEmpresa = (empresaId: string) => {
+    setSelectedCleanupEmpIds((prev) =>
+      prev.includes(empresaId)
+        ? prev.filter((id) => id !== empresaId)
+        : [...prev, empresaId]
+    );
+  };
+
+  const cleanupSelectedUsers = useMemo(() => {
+    const selectedSet = new Set(selectedCleanupEmpIds);
+    return platformUsuarios.filter(
+      (u) => u.perfil !== 'super_admin' && selectedSet.has(u.empresaId)
+    );
+  }, [platformUsuarios, selectedCleanupEmpIds]);
+
+  const handleDownloadBackupSnapshot = () => {
+    const snapshot = buildPlatformBackupSnapshot({
+      mode: firebaseConfigured ? 'cloud' : 'local',
+      superAdminCompany,
+      platformAnnouncement,
+      empresas,
+      usuarios: platformUsuarios,
+    });
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lavafacil-backup-pre-limpeza-${new Date()
+      .toISOString()
+      .slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setCleanupBackupDownloaded(true);
+    showToast('Backup JSON pré-limpeza baixado com sucesso!');
+  };
+
+  const handleExecuteCleanup = async () => {
+    if (cleanupRunning) return;
+    if (cleanupConfirmText.trim().toUpperCase() !== 'LIMPAR TESTES') {
+      showToast('Digite LIMPAR TESTES para confirmar a remoção.', 'warning');
+      return;
+    }
+    setCleanupRunning(true);
+    try {
+      const res = await cleanupTestEnvironment({
+        empresaIds: selectedCleanupEmpIds,
+        deleteAvisoGlobal: cleanupRemoveAviso && Boolean(platformAnnouncement),
+      });
+      setCleanupResult(res);
+      setSelectedCleanupEmpIds([]);
+      setCleanupConfirmText('');
+    } finally {
+      setCleanupRunning(false);
+    }
+  };
+
   const openSupportModal = (emp: EmpresaRecord) => {
     setSupportEmpresaId(emp.id);
     setDetailNomeFantasia(emp.nomeFantasia);
@@ -616,6 +725,17 @@ export function SuperAdminDashboard() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={openCleanupModal}
+              aria-label="Limpeza e Produção"
+              title="Limpar dados de teste para produção"
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border bg-surface/80 px-3 text-xs font-bold whitespace-nowrap text-foreground transition-colors hover:border-amber-500/45 hover:bg-surface"
+            >
+              <Database className="h-4 w-4 text-amber-500" />
+              <span className="hidden md:inline">Limpeza / Produção</span>
+            </button>
+
             <button
               type="button"
               onClick={openCompanyProfileModal}
@@ -978,7 +1098,10 @@ export function SuperAdminDashboard() {
               const isEditing = editingId === emp.id;
               const normalizedPlano = normalizeEmpresaPlan(emp.plano);
               const empIsPro = isProPlan(emp.plano);
-              const dueInfo = getDueStatus(emp.dueDate);
+              const dueInfo = getDueStatus(
+                emp.assinaturaProximoVencimento || emp.dueDate,
+                emp.assinaturaStatusPagamento
+              );
               const empUsers = usersByEmpresa.get(emp.id) || [];
               const activeUsersCount = empUsers.filter((u) => u.ativo).length;
 
@@ -1156,17 +1279,19 @@ export function SuperAdminDashboard() {
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => {
-                            void handleAction(emp.id, renewEmpresa30Days);
-                          }}
-                          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold whitespace-nowrap text-white transition-colors hover:bg-emerald-500 disabled:opacity-60 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
-                        >
-                          <CalendarPlus className="h-3.5 w-3.5" />
-                          <span>Confirmar Pagamento (+30d)</span>
-                        </button>
+                        {!isPending && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              void handleAction(emp.id, renewEmpresa30Days);
+                            }}
+                            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold whitespace-nowrap text-white transition-colors hover:bg-emerald-500 disabled:opacity-60 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                          >
+                            <CalendarPlus className="h-3.5 w-3.5" />
+                            <span>Confirmar Pagamento (+30d)</span>
+                          </button>
+                        )}
                       </div>
 
                       {emp.internalNotes && (
@@ -1365,17 +1490,30 @@ export function SuperAdminDashboard() {
                   {/* Action Bar */}
                   <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3.5">
                     {isPending && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => {
-                          void handleAction(emp.id, approveEmpresa);
-                        }}
-                        className="btn-luxury-primary flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs whitespace-nowrap disabled:opacity-60"
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
-                        <span>Aprovar e Ativar</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            void handleAction(emp.id, renewEmpresa30Days);
+                          }}
+                          className="btn-luxury-primary flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs whitespace-nowrap disabled:opacity-60"
+                        >
+                          <CalendarPlus className="h-4 w-4" />
+                          <span>Confirmar Pagamento e Ativar (+30d)</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            void handleAction(emp.id, approveEmpresa);
+                          }}
+                          className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary/12 px-3 text-xs font-bold whitespace-nowrap text-sky-800 transition-colors hover:bg-primary/20 disabled:opacity-60 dark:text-primary"
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          <span>Ativar Teste / Cortesia</span>
+                        </button>
+                      </>
                     )}
 
                     {isActive && (
@@ -1397,12 +1535,21 @@ export function SuperAdminDashboard() {
                         type="button"
                         disabled={isBusy}
                         onClick={() => {
-                          void handleAction(emp.id, reactivateEmpresa);
+                          void handleAction(
+                            emp.id,
+                            dueInfo.state === 'overdue'
+                              ? renewEmpresa30Days
+                              : reactivateEmpresa
+                          );
                         }}
                         className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-bold whitespace-nowrap text-white transition-colors hover:bg-emerald-500 disabled:opacity-60 dark:bg-emerald-500 dark:text-slate-950"
                       >
                         <RotateCcw className="h-4 w-4" />
-                        <span>Reativar</span>
+                        <span>
+                          {dueInfo.state === 'overdue'
+                            ? 'Renovar (+30d) e Reativar'
+                            : 'Reativar'}
+                        </span>
                       </button>
                     )}
 
@@ -2035,7 +2182,7 @@ export function SuperAdminDashboard() {
                 <span>Responsável / Super Administrador</span>
               </div>
               <span className="font-kpi text-[11px] font-semibold text-muted-foreground">
-                Login da plataforma: @{currentUser?.username || 'superadmin'}
+                Login da plataforma: {currentUser?.email || `@${currentUser?.username || 'superadmin'}`}
               </span>
             </div>
 
@@ -2447,6 +2594,242 @@ export function SuperAdminDashboard() {
             </button>
           </div>
         </form>
+      </BottomSheet>
+
+      {/* Modal: Limpeza Segura & Prontidão para Produção */}
+      <BottomSheet
+        open={cleanupModalOpen}
+        onClose={() => setCleanupModalOpen(false)}
+        title="Limpeza Segura & Prontidão para Produção"
+        subtitle="Gere backup prévio e remova lojas/usuários de teste preservando Super Admin e Operadora"
+      >
+        <div className="space-y-4">
+          {/* 1. Itens preservados */}
+          <section className="space-y-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/8 p-4">
+            <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+              <ShieldCheck className="h-4 w-4" />
+              <span>Registros Preservados (Intocáveis)</span>
+            </div>
+            <ul className="space-y-1 text-xs text-foreground">
+              <li>
+                • <strong>Super Admin:</strong> {superAdminCompany.responsavelNome} (CPF{' '}
+                <span className="font-kpi">{superAdminCompany.responsavelCpf}</span> ·{' '}
+                <span className="font-kpi">
+                  {currentUser?.email || superAdminCompany.responsavelEmail}
+                </span>
+                )
+              </li>
+              <li>
+                • <strong>Operadora (`plataforma_config/perfil_operadora`):</strong>{' '}
+                {superAdminCompany.nomeFantasia} (CNPJ{' '}
+                <span className="font-kpi">{superAdminCompany.cnpj}</span>)
+              </li>
+              <li>
+                • <strong>Segurança (`firestore.rules`):</strong> Isolamento por{' '}
+                <code className="font-kpi">empresaId</code>, checagem de{' '}
+                <code className="font-kpi">dueAt</code> e bloqueio{' '}
+                <code className="font-kpi">mustChangePassword</code> preservados.
+              </li>
+            </ul>
+          </section>
+
+          {/* 2. Inventário do que será removido */}
+          <section className="space-y-3 rounded-2xl border border-border bg-background/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-600 dark:text-accent">
+                <Trash2 className="h-4 w-4" />
+                <span>Inventário Exato para Remoção</span>
+              </div>
+              <span className="font-kpi text-[11px] font-semibold text-muted-foreground">
+                {selectedCleanupEmpIds.length} loja(s) · {cleanupSelectedUsers.length}{' '}
+                usuário(s)
+              </span>
+            </div>
+
+            {empresas.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border bg-surface px-3 py-4 text-center text-xs text-muted-foreground">
+                Nenhuma empresa de demonstração ou cliente cadastrada no momento. Banco limpo!
+              </p>
+            ) : (
+              <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
+                {empresas.map((emp) => {
+                  const checked = selectedCleanupEmpIds.includes(emp.id);
+                  const isDemo = isDemoEmpresaId(emp.id);
+                  const empUsersCount = (usersByEmpresa.get(emp.id) || []).length;
+                  return (
+                    <label
+                      key={emp.id}
+                      className={`flex cursor-pointer items-start justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
+                        checked
+                          ? 'border-rose-500/45 bg-rose-500/10'
+                          : 'border-border bg-surface/60 hover:border-primary/40'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleCleanupEmpresa(emp.id)}
+                          className="mt-0.5 h-4 w-4 accent-rose-500"
+                        />
+                        <div>
+                          <p className="font-bold text-foreground">
+                            {emp.nomeFantasia}{' '}
+                            <span className="font-kpi text-[11px] font-normal text-muted-foreground">
+                              ({emp.id})
+                            </span>
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            Dono: {emp.nomeDono} · {empUsersCount} usuário(s) vinculado(s)
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                          isDemo
+                            ? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-accent'
+                            : 'border-border bg-background text-muted-foreground'
+                        }`}
+                      >
+                        {isDemo ? 'Modelo / Teste' : 'Cadastro'}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+
+            {platformAnnouncement && (
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-surface/60 px-3 py-2 text-xs text-foreground">
+                <input
+                  type="checkbox"
+                  checked={cleanupRemoveAviso}
+                  onChange={(e) => setCleanupRemoveAviso(e.target.checked)}
+                  className="h-4 w-4 accent-rose-500"
+                />
+                <span>
+                  Remover também <code className="font-kpi">plataforma_config/aviso_global</code>
+                </span>
+              </label>
+            )}
+
+            {cleanupSelectedUsers.length > 0 && (
+              <div className="rounded-xl border border-border bg-surface/50 p-3 text-[11px] text-muted-foreground">
+                <p className="mb-1 font-bold text-foreground">
+                  Documentos em <code className="font-kpi">usuarios/&#123;uid&#125;</code> a remover:
+                </p>
+                <p className="font-kpi break-all">
+                  {cleanupSelectedUsers
+                    .map((u) => `${u.usuario || u.email} (${u.id})`)
+                    .join(', ')}
+                </p>
+              </div>
+            )}
+          </section>
+
+          {/* 3. Backup pré-limpeza & Confirmação */}
+          <section className="space-y-3 rounded-2xl border border-border bg-background/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-foreground">
+                1. Backup de Segurança Pré-Limpeza
+              </span>
+              <button
+                type="button"
+                onClick={handleDownloadBackupSnapshot}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/12 px-3 text-xs font-bold text-sky-800 transition-colors hover:bg-primary/20 dark:text-primary"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>
+                  {cleanupBackupDownloaded
+                    ? 'Backup JSON Baixado ✓'
+                    : 'Baixar Backup JSON'}
+                </span>
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-foreground">
+                2. Para confirmar a remoção dos registros selecionados, digite{' '}
+                <code className="font-kpi font-bold text-rose-500">LIMPAR TESTES</code>:
+              </label>
+              <input
+                type="text"
+                value={cleanupConfirmText}
+                onChange={(e) => setCleanupConfirmText(e.target.value)}
+                placeholder="LIMPAR TESTES"
+                className="luxury-input font-kpi min-h-[42px] w-full rounded-xl px-3 text-sm"
+              />
+            </div>
+
+            {firebaseConfigured && (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
+                <p className="font-bold">
+                  Observação de Isolamento (`firestore.rules` + Firebase Auth):
+                </p>
+                <p className="mt-1">
+                  Por segurança multi-tenant, as subcoleções operacionais internas (
+                  <code className="font-kpi">
+                    clientes_veiculos, atendimentos, financeiro_movimentacoes, estoque,
+                    mensagens_alertas
+                  </code>
+                  ) e contas no <strong>Firebase Authentication</strong> não são removidas pelo SDK
+                  cliente do Super Admin. Após esta limpeza, remova também no{' '}
+                  <strong>Firebase Console</strong> eventuais documentos residuais dessas lojas e as
+                  contas demo:{' '}
+                  <span className="font-kpi">{DEMO_FIREBASE_AUTH_EMAILS.join(', ')}</span>.
+                </p>
+              </div>
+            )}
+          </section>
+
+          {cleanupResult && (
+            <section className="space-y-1.5 rounded-2xl border border-primary/35 bg-primary/8 p-4 text-xs text-foreground">
+              <p className="font-bold text-primary">Resultado da Limpeza Executada</p>
+              <p>
+                • Empresas removidas:{' '}
+                <strong className="font-kpi">{cleanupResult.deletedEmpresas.length}</strong> ·
+                Configs removidas:{' '}
+                <strong className="font-kpi">{cleanupResult.deletedConfigs.length}</strong> ·
+                Usuários removidos:{' '}
+                <strong className="font-kpi">{cleanupResult.deletedUsuarios.length}</strong>
+              </p>
+              {cleanupResult.deletedAvisoGlobal && (
+                <p>• Aviso global de teste removido com sucesso.</p>
+              )}
+              {cleanupResult.errors.length > 0 && (
+                <p className="text-rose-600 dark:text-rose-300">
+                  Avisos: {cleanupResult.errors.join(' | ')}
+                </p>
+              )}
+            </section>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCleanupModalOpen(false)}
+              className="min-h-[44px] rounded-xl border border-border px-4 text-xs font-bold text-muted-foreground hover:text-foreground"
+            >
+              Fechar
+            </button>
+            <button
+              type="button"
+              disabled={
+                cleanupRunning ||
+                cleanupConfirmText.trim().toUpperCase() !== 'LIMPAR TESTES' ||
+                (selectedCleanupEmpIds.length === 0 &&
+                  !(cleanupRemoveAviso && platformAnnouncement))
+              }
+              onClick={() => {
+                void handleExecuteCleanup();
+              }}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-rose-600 px-5 text-xs font-bold text-white transition-colors hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>{cleanupRunning ? 'Limpando...' : 'Executar Limpeza Segura'}</span>
+            </button>
+          </div>
+        </div>
       </BottomSheet>
     </div>
   );
