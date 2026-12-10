@@ -2,6 +2,7 @@ import {
   AdminProfile,
   EmpresaRecord,
   LavaFacilState,
+  SuperAdminCompanyProfile,
 } from '../types/lavafacil';
 import { DEFAULT_PAYMENT_FEES, SERVICE_CATALOG } from './fipeCatalog';
 import { hashPassword } from '../utils/auth';
@@ -40,17 +41,58 @@ export function createSuperAdminSeed() {
   return {
     id: 'super-admin-1',
     empresaId: SEED_PLATFORM_EMPRESA_ID,
-    nome: 'Super Administrador LavaFácil',
+    nome: 'Hélio Gomes de Lima Júnior',
+    cpf: '736.713.041-20',
     usuario: 'superadmin',
     perfil: 'super_admin' as const,
     comissao: 0,
-    telefone: '11999990000',
+    telefone: '61991169226',
     ativo: true,
-    email: 'superadmin@lavafacil.app',
-    cargo: 'Dono da Plataforma',
+    email: 'hjdf1988@gmail.com',
+    authEmail: 'superadmin@lavafacil.app',
+    cargo: 'Responsável / Sócio Administrador',
     escala: 'Ativo' as const,
     paymentNote: '',
     passwordHash: hashPassword('123456'),
+  };
+}
+
+export function createSuperAdminCompanySeed(): SuperAdminCompanyProfile {
+  return {
+    id: 'perfil_operadora',
+    cnpj: '59.242.686/0001-70',
+    tipoEstabelecimento: 'Matriz',
+    razaoSocial: 'H. G. DE L. JUNIOR & L. L. R. DOS S. LIMA LTDA',
+    nomeFantasia: 'ARCO E FLECHA DIGITAL',
+    dataAbertura: '03/02/2025',
+    porte: 'ME',
+    naturezaJuridica: '206-2 - Sociedade Empresária Limitada',
+    situacaoCadastral: 'ATIVA',
+    situacaoDesde: '03/02/2025',
+    cnaePrincipal: '73.11-4-00 - Agências de publicidade',
+    cnaesSecundarios: [
+      '47.61-0-01 - Comércio varejista de livros',
+      '59.11-1-02 - Produção de filmes para publicidade',
+      '62.04-0-00 - Consultoria em tecnologia da informação',
+      '63.19-4-00 - Portais, provedores de conteúdo e outros serviços de informação na internet',
+      '73.19-0-02 - Promoção de vendas',
+      '73.19-0-03 - Marketing direto',
+      '73.19-0-04 - Consultoria em publicidade',
+      '85.99-6-04 - Treinamento em desenvolvimento profissional e gerencial',
+    ],
+    enderecoLogradouro: 'ST SETOR LESTE Q 28 LT 20, S/N, CASA 01',
+    enderecoBairro: 'GAMA',
+    enderecoMunicipio: 'BRASILIA',
+    enderecoUf: 'DF',
+    enderecoCep: '72.460-280',
+    empresaEmail: 'CONTATO@ARCOEFLECHA.DIGITAL',
+    empresaTelefone: '(61) 9117-3156',
+    responsavelNome: 'Hélio Gomes de Lima Júnior',
+    responsavelCpf: '736.713.041-20',
+    responsavelEmail: 'hjdf1988@gmail.com',
+    responsavelTelefone: '61991169226',
+    updatedAt: new Date().toISOString(),
+    updatedBy: 'Cadastro inicial Super Admin',
   };
 }
 

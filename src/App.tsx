@@ -31,9 +31,11 @@ import { ProfileSettingsSheet } from './components/ProfileSettingsSheet';
 import { AdminAlertsSheet } from './components/AdminAlertsSheet';
 import { SuperAdminDashboard } from './components/SuperAdminDashboard';
 import { EmpresaLockScreen } from './components/EmpresaLockScreen';
+import { ForcePasswordChangeScreen } from './components/ForcePasswordChangeScreen';
 import { ProUpgradeGate } from './components/ProUpgradeGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SEED_EMPRESA_A_ID } from './data/seedData';
+import { isEmpresaExpired } from './utils/plans';
 
 type PublicView = 'landing' | 'login';
 
@@ -78,6 +80,7 @@ function LavaFacilShell() {
     isAdmin,
     isCaixa,
     isSuperAdmin,
+    mustChangePassword,
     activeTab,
     setActiveTab,
     theme,
@@ -121,6 +124,13 @@ function LavaFacilShell() {
   }, []);
 
   useEffect(() => {
+    setSettingsOpen(false);
+    setAlertsOpen(false);
+    setConfirmReset(false);
+    setDismissedAnnouncementAt(null);
+  }, [currentUser?.id, currentUser?.empresaId]);
+
+  useEffect(() => {
     if (currentUser) {
       wasAuthenticatedRef.current = true;
     } else if (wasAuthenticatedRef.current) {
@@ -143,7 +153,10 @@ function LavaFacilShell() {
   ).length;
 
   const openAlertsCount = state.orders.filter(
-    (o) => o.status !== 'Concluído'
+    (o) =>
+      o.status !== 'Concluído' &&
+      o.status !== 'Estornado' &&
+      o.status !== 'Cancelado'
   ).length;
 
   const renderActiveScreen = () => {
@@ -177,7 +190,9 @@ function LavaFacilShell() {
     Boolean(currentUser) &&
     !isSuperAdmin &&
     (activeEmpresa
-      ? activeEmpresa.status !== 'ativo' || !activeEmpresa.ativo
+      ? activeEmpresa.status !== 'ativo' ||
+        !activeEmpresa.ativo ||
+        isEmpresaExpired(activeEmpresa)
       : !isInitialLoading);
 
   return (
@@ -189,11 +204,18 @@ function LavaFacilShell() {
           <LoginScreen onBackToLanding={() => navigatePublic('landing')} />
         )
       ) : isSuperAdmin ? (
-        <SuperAdminDashboard />
+        <SuperAdminDashboard key={currentUser.id} />
       ) : isEmpresaLocked ? (
-        <EmpresaLockScreen />
+        <EmpresaLockScreen key={`${currentUser.id}:${currentUser.empresaId}`} />
+      ) : mustChangePassword ? (
+        <ForcePasswordChangeScreen
+          key={`${currentUser.id}:${currentUser.empresaId}:pw`}
+        />
       ) : (
-        <div className="print-shell-reset flex min-h-screen w-full flex-col bg-background luxury-glow-bg text-foreground transition-colors">
+        <div
+          key={`${currentUser.id}:${currentUser.empresaId}`}
+          className="print-shell-reset flex min-h-screen w-full flex-col bg-background luxury-glow-bg text-foreground transition-colors"
+        >
           {/* Top App Bar */}
           <header className="no-print sticky top-0 z-30 w-full border-b border-border bg-surface-glass">
             <div className="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 md:h-16 lg:px-8">
@@ -308,14 +330,14 @@ function LavaFacilShell() {
                     type="button"
                     onClick={() => setAlertsOpen(true)}
                     aria-label="Abrir painel de alertas da equipe"
-                    className={`relative flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-xs font-bold transition-colors ${
+                    className={`relative flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-xs font-bold transition-colors ${
                       openAlertsCount > 0
                         ? 'border-accent/45 bg-accent/15 text-accent hover:bg-accent/20'
                         : 'border-border bg-surface/70 text-foreground hover:border-primary/40 hover:bg-surface'
                     }`}
                   >
                     <BellRing className="h-4 w-4 shrink-0 text-accent" />
-                    <span>Alertas</span>
+                    <span className="hidden sm:inline">Alertas</span>
                     <span
                       className={`font-kpi inline-flex h-5 min-w-[20px] items-center justify-center rounded-md px-1 text-[11px] font-extrabold ${
                         openAlertsCount > 0
@@ -332,7 +354,7 @@ function LavaFacilShell() {
                   type="button"
                   onClick={() => setSettingsOpen(true)}
                   aria-label="Abrir meu perfil e configurações"
-                  className="flex min-h-[40px] max-w-[130px] items-center gap-1.5 rounded-xl border border-border bg-surface/70 px-2.5 text-left transition-colors hover:border-primary/40 hover:bg-surface sm:max-w-[190px] sm:gap-2 sm:px-3"
+                  className="flex min-h-[44px] max-w-[104px] items-center gap-1.5 rounded-xl border border-border bg-surface/70 px-2.5 text-left transition-colors hover:border-primary/40 hover:bg-surface sm:max-w-[190px] sm:gap-2 sm:px-3"
                 >
                   <Settings className="h-4 w-4 shrink-0 text-primary" />
                   <div className="min-w-0 leading-tight">
@@ -353,7 +375,7 @@ function LavaFacilShell() {
                       ? 'Mudar para modo escuro'
                       : 'Mudar para modo claro'
                   }
-                  className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-border bg-surface/70 text-foreground transition-colors hover:border-primary/40 hover:bg-surface"
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border bg-surface/70 text-foreground transition-colors hover:border-primary/40 hover:bg-surface"
                 >
                   {theme === 'light' ? (
                     <Moon className="h-4 w-4" />
@@ -370,6 +392,7 @@ function LavaFacilShell() {
               {platformAnnouncement?.ativo &&
                 platformAnnouncement.mensagem &&
                 activeEmpresa?.status === 'ativo' &&
+                !isEmpresaExpired(activeEmpresa) &&
                 dismissedAnnouncementAt !== platformAnnouncement.updatedAt && (
                   <div
                     role="status"

@@ -25,6 +25,34 @@ export interface PlatformAnnouncement {
   updatedBy?: string;
 }
 
+export interface SuperAdminCompanyProfile {
+  id: string;
+  cnpj: string;
+  tipoEstabelecimento: string;
+  razaoSocial: string;
+  nomeFantasia: string;
+  dataAbertura: string;
+  porte: string;
+  naturezaJuridica: string;
+  situacaoCadastral: string;
+  situacaoDesde: string;
+  cnaePrincipal: string;
+  cnaesSecundarios: string[];
+  enderecoLogradouro: string;
+  enderecoBairro: string;
+  enderecoMunicipio: string;
+  enderecoUf: string;
+  enderecoCep: string;
+  empresaEmail: string;
+  empresaTelefone: string;
+  responsavelNome: string;
+  responsavelCpf: string;
+  responsavelEmail: string;
+  responsavelTelefone: string;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
 export type AssinaturaStatusPagamento = 'pago' | 'pendente' | 'atrasado' | 'isento';
 export type AssinaturaMetodo = 'pix' | 'cartao_credito' | 'boleto' | 'manual' | '';
 export type AssinaturaGateway = 'manual' | 'asaas' | 'mercadopago' | 'stripe';
@@ -54,6 +82,7 @@ export interface EmpresaRecord {
   createdAt: string;
   approvedAt?: string;
   dueDate?: string;
+  dueAt?: string | null;
   internalNotes?: string;
   paymentHistory?: EmpresaPaymentRecord[];
   assinaturaStatusPagamento?: AssinaturaStatusPagamento;
@@ -65,7 +94,13 @@ export interface EmpresaRecord {
   historicoAssinatura?: AssinaturaHistoricoItem[];
 }
 
-export type WashStatus = 'Aguardando' | 'Lavando' | 'Pronto' | 'Concluído';
+export type WashStatus =
+  | 'Aguardando'
+  | 'Lavando'
+  | 'Pronto'
+  | 'Concluído'
+  | 'Cancelado'
+  | 'Estornado';
 
 export type ServiceType = string;
 
@@ -82,6 +117,7 @@ export type TransactionCategory =
   | 'Produtos'
   | 'Água e Luz'
   | 'Comissão / Equipe'
+  | 'Estorno'
   | 'Outros';
 
 export type FinancePeriod = 'hoje' | 'semana' | 'mes' | 'anual';
@@ -136,8 +172,10 @@ export interface AuthenticatedUser {
   username: string;
   email: string;
   phone: string;
+  cpf?: string;
   role: UserRole;
   staffRoleLabel?: StaffRole;
+  mustChangePassword?: boolean;
 }
 
 export interface Customer {
@@ -181,6 +219,17 @@ export interface WashOrder {
   cardFeeAmount?: number;
   netAmount?: number;
   installments?: number;
+  discountAmount?: number;
+  discountAuthorizedBy?: string;
+  version?: number;
+  updatedAt?: string;
+  updatedByName?: string;
+  refundedAt?: string;
+  refundedByName?: string;
+  refundReason?: string;
+  canceledAt?: string;
+  canceledByName?: string;
+  cancelReason?: string;
   notes?: string;
   createdAt: string; // ISO string
   statusChangedAt?: string; // ISO string of last status change
@@ -201,6 +250,10 @@ export interface Transaction {
   feeAmount?: number;
   netAmount?: number;
   installments?: number;
+  discountAmount?: number;
+  discountAuthorizedBy?: string;
+  refundReason?: string;
+  refundedByName?: string;
   paymentMethod: PaymentMethod;
   date: string; // ISO string
   orderId?: string;
@@ -230,6 +283,7 @@ export interface StaffMember {
   email: string;
   username: string;
   passwordHash: string;
+  mustChangePassword?: boolean;
   accessEnabled: boolean;
   status: StaffStatus;
   paymentNote: string;

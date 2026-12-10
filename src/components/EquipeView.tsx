@@ -21,11 +21,13 @@ export function EquipeView() {
   const {
     state,
     isAdmin,
+    firebaseConfigured,
     addStaffMember,
     updateStaffMember,
     deleteStaffMember,
     toggleStaffStatus,
     toggleStaffAccess,
+    resetStaffPassword,
     showToast,
   } = useLavaFacil();
 
@@ -48,6 +50,9 @@ export function EquipeView() {
   const [commissionPct, setCommissionPct] = useState('15');
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [resetTempPass, setResetTempPass] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState('');
 
   if (!isAdmin) return null;
 
@@ -59,12 +64,15 @@ export function EquipeView() {
     setPhone('');
     setEmail('');
     setUsername('');
-    setPassword('123456');
+    setPassword('');
     setAccessEnabled(true);
     setPaymentNote('');
     setCommissionPct('15');
     setFormError('');
     setIsSaving(false);
+    setResetTempPass('');
+    setResetError('');
+    setResetBusy(false);
     setSheetOpen(true);
   };
 
@@ -82,6 +90,9 @@ export function EquipeView() {
     setCommissionPct(String(member.defaultCommissionPercent));
     setFormError('');
     setIsSaving(false);
+    setResetTempPass('');
+    setResetError('');
+    setResetBusy(false);
     setSheetOpen(true);
   };
 
@@ -155,6 +166,32 @@ export function EquipeView() {
     }
   };
 
+  const handleResetStaffPassword = async () => {
+    if (!editingMember || resetBusy) return;
+    setResetError('');
+    if (!firebaseConfigured && resetTempPass.trim().length < 6) {
+      setResetError('Informe a nova senha provisória (mínimo 6 caracteres).');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const res = await resetStaffPassword(
+        editingMember.id,
+        firebaseConfigured ? undefined : resetTempPass
+      );
+      if (!res.ok) {
+        setResetError(res.error || 'Não foi possível redefinir a senha.');
+        return;
+      }
+      setResetTempPass('');
+      setEditingMember((prev) =>
+        prev ? { ...prev, mustChangePassword: true } : prev
+      );
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -192,7 +229,10 @@ export function EquipeView() {
             (o) => o.status === 'Concluído'
           ).length;
           const activeCount = memberOrders.filter(
-            (o) => o.status !== 'Concluído'
+            (o) =>
+              o.status !== 'Concluído' &&
+              o.status !== 'Estornado' &&
+              o.status !== 'Cancelado'
           ).length;
 
           const totalCommission = memberOrders
@@ -223,21 +263,28 @@ export function EquipeView() {
                         {member.role}
                         {isAdmin ? ` · @${member.username}` : ''}
                       </p>
-                      <span
-                        className={`mt-1 inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold ${
-                          member.perfil === 'caixa'
-                            ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                            member.perfil === 'caixa'
+                              ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                              : member.perfil === 'admin'
+                              ? 'border-accent/40 bg-accent/15 text-amber-800 dark:text-accent'
+                              : 'border-border bg-background/60 text-muted-foreground'
+                          }`}
+                        >
+                          {member.perfil === 'caixa'
+                            ? 'Acesso: Caixa'
                             : member.perfil === 'admin'
-                            ? 'border-accent/40 bg-accent/15 text-amber-800 dark:text-accent'
-                            : 'border-border bg-background/60 text-muted-foreground'
-                        }`}
-                      >
-                        {member.perfil === 'caixa'
-                          ? 'Acesso: Caixa'
-                          : member.perfil === 'admin'
-                          ? 'Acesso: Administrador'
-                          : 'Acesso: Funcionário'}
-                      </span>
+                            ? 'Acesso: Administrador'
+                            : 'Acesso: Funcionário'}
+                        </span>
+                        {isAdmin && member.mustChangePassword && (
+                          <span className="text-[11px] font-semibold text-amber-700 dark:text-accent">
+                            · Troca de senha pendente
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -623,7 +670,7 @@ export function EquipeView() {
                 {!editingMember ? (
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-muted-foreground">
-                      Senha inicial *
+                      Senha inicial temporária *
                     </label>
                     <input
                       type="text"
@@ -634,13 +681,84 @@ export function EquipeView() {
                       placeholder="Mínimo 6 caracteres"
                       className="luxury-input font-kpi w-full min-h-[44px] rounded-xl px-3 text-sm font-semibold"
                     />
+                    <p className="mt-1 text-[11px] text-amber-700 dark:text-accent">
+                      Troca obrigatória no 1º acesso do funcionário.
+                    </p>
                   </div>
                 ) : (
                   <div className="flex items-center rounded-xl border border-border bg-surface px-3 py-2 text-[11px] text-muted-foreground">
-                    O funcionário altera a própria senha em Meu Perfil &gt; Senha.
+                    {editingMember.mustChangePassword
+                      ? 'Troca obrigatória pendente: este usuário precisará definir uma nova senha ao entrar.'
+                      : 'Senha pessoal já definida pelo funcionário.'}
                   </div>
                 )}
               </div>
+
+              {editingMember && (
+                <div className="space-y-2 rounded-xl border border-border bg-surface/80 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-foreground">
+                      Redefinir Senha / Exigir Nova Senha
+                    </span>
+                    {editingMember.mustChangePassword && (
+                      <span className="rounded-md border border-accent/40 bg-accent/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-accent">
+                        Troca obrigatória ativa
+                      </span>
+                    )}
+                  </div>
+                  {resetError && (
+                    <p className="text-xs font-semibold text-rose-600 dark:text-rose-300">
+                      {resetError}
+                    </p>
+                  )}
+                  {!firebaseConfigured ? (
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="text"
+                        minLength={6}
+                        value={resetTempPass}
+                        onChange={(e) => setResetTempPass(e.target.value)}
+                        placeholder="Nova senha provisória (mín. 6 caracteres)"
+                        className="luxury-input font-kpi min-h-[42px] flex-1 rounded-xl px-3 text-sm"
+                      />
+                      <button
+                        type="button"
+                        disabled={resetBusy}
+                        onClick={() => {
+                          void handleResetStaffPassword();
+                        }}
+                        className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary/12 px-3.5 text-xs font-bold text-sky-800 transition-colors hover:bg-primary/20 disabled:opacity-60 dark:text-primary"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        <span>
+                          {resetBusy ? 'Redefinindo...' : 'Redefinir Senha'}
+                        </span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        Ativa a trava de troca obrigatória para que o funcionário defina uma nova senha pessoal no próximo acesso.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={resetBusy}
+                        onClick={() => {
+                          void handleResetStaffPassword();
+                        }}
+                        className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary/12 px-3.5 text-xs font-bold whitespace-nowrap text-sky-800 transition-colors hover:bg-primary/20 disabled:opacity-60 dark:text-primary"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        <span>
+                          {resetBusy
+                            ? 'Ativando...'
+                            : 'Exigir Nova Senha no Próximo Login'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-muted-foreground">

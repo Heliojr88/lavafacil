@@ -18,6 +18,7 @@
         "createdAt": { "type": "string", "maxLength": 64 },
         "approvedAt": { "type": "string", "maxLength": 64 },
         "dueDate": { "type": "string", "maxLength": 32 },
+        "dueAt": { "type": "string", "format": "date-time", "description": "Timestamp do Firestore correspondente ao fim do dia de vencimento." },
         "internalNotes": { "type": "string", "maxLength": 500 },
         "paymentHistory": { "type": "array", "description": "Histórico de mensalidades renovadas da empresa." },
         "assinaturaStatusPagamento": { "type": "string", "enum": ["pago", "pendente", "atrasado", "isento"] },
@@ -60,7 +61,9 @@
         "email": { "type": "string", "maxLength": 140 },
         "cargo": { "type": "string", "maxLength": 60 },
         "escala": { "type": "string", "enum": ["Ativo", "Folga"] },
-        "paymentNote": { "type": "string", "maxLength": 240 }
+        "paymentNote": { "type": "string", "maxLength": 240 },
+        "cpf": { "type": "string", "maxLength": 24 },
+        "mustChangePassword": { "type": "boolean" }
       },
       "required": ["id", "empresaId", "nome", "usuario", "perfil", "comissao", "telefone", "ativo"]
     },
@@ -98,7 +101,7 @@
         "customerId": { "type": "string", "maxLength": 128 },
         "serviceType": { "type": "string", "maxLength": 200 },
         "price": { "type": "number" },
-        "status": { "type": "string", "enum": ["Aguardando", "Lavando", "Pronto", "Concluído"] },
+        "status": { "type": "string", "enum": ["Aguardando", "Lavando", "Pronto", "Concluído", "Cancelado", "Estornado"] },
         "staffId": { "type": "string", "maxLength": 128 },
         "commissionPercent": { "type": "number" },
         "commissionPaid": { "type": "boolean" },
@@ -109,6 +112,17 @@
         "cardFeeAmount": { "type": "number" },
         "netAmount": { "type": "number" },
         "installments": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "discountAuthorizedBy": { "type": "string", "maxLength": 120 },
+        "version": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "refundedAt": { "type": "string", "maxLength": 64 },
+        "refundedByName": { "type": "string", "maxLength": 120 },
+        "refundReason": { "type": "string", "maxLength": 240 },
+        "canceledAt": { "type": "string", "maxLength": 64 },
+        "canceledByName": { "type": "string", "maxLength": 120 },
+        "cancelReason": { "type": "string", "maxLength": 240 },
         "notes": { "type": "string", "maxLength": 400 },
         "createdAt": { "type": "string", "maxLength": 64 },
         "statusChangedAt": { "type": "string", "maxLength": 64 },
@@ -120,13 +134,13 @@
     },
     "FinanceiroMovimentacao": {
       "title": "FinanceiroMovimentacao",
-      "description": "Entradas líquidas, parcelas futuras de cartão, despesas gerais, compras de estoque e comissões por empresaId.",
+      "description": "Entradas líquidas, parcelas futuras de cartão, estornos, despesas gerais, compras de estoque e comissões por empresaId.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
         "empresaId": { "type": "string", "maxLength": 128 },
         "type": { "type": "string", "enum": ["entrada", "saida"] },
-        "category": { "type": "string", "enum": ["Lavagem", "Produtos", "Água e Luz", "Comissão / Equipe", "Outros"] },
+        "category": { "type": "string", "enum": ["Lavagem", "Produtos", "Água e Luz", "Comissão / Equipe", "Estorno", "Outros"] },
         "description": { "type": "string", "maxLength": 240 },
         "amount": { "type": "number" },
         "grossAmount": { "type": "number" },
@@ -134,6 +148,10 @@
         "feeAmount": { "type": "number" },
         "netAmount": { "type": "number" },
         "installments": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "discountAuthorizedBy": { "type": "string", "maxLength": 120 },
+        "refundReason": { "type": "string", "maxLength": 240 },
+        "refundedByName": { "type": "string", "maxLength": 120 },
         "paymentMethod": { "type": "string", "maxLength": 80 },
         "date": { "type": "string", "maxLength": 64 },
         "orderId": { "type": "string", "maxLength": 128 },
@@ -188,6 +206,39 @@
         "updatedBy": { "type": "string", "maxLength": 120 }
       },
       "required": ["id", "ativo", "mensagem", "updatedAt"]
+    },
+    "PlataformaOperadora": {
+      "title": "PlataformaOperadora",
+      "description": "Dados cadastrais da empresa operadora e do responsável Super Admin (acesso exclusivo do Super Admin).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "cnpj": { "type": "string", "maxLength": 32 },
+        "tipoEstabelecimento": { "type": "string", "maxLength": 40 },
+        "razaoSocial": { "type": "string", "maxLength": 200 },
+        "nomeFantasia": { "type": "string", "maxLength": 160 },
+        "dataAbertura": { "type": "string", "maxLength": 32 },
+        "porte": { "type": "string", "maxLength": 32 },
+        "naturezaJuridica": { "type": "string", "maxLength": 140 },
+        "situacaoCadastral": { "type": "string", "maxLength": 40 },
+        "situacaoDesde": { "type": "string", "maxLength": 32 },
+        "cnaePrincipal": { "type": "string", "maxLength": 200 },
+        "cnaesSecundarios": { "type": "array" },
+        "enderecoLogradouro": { "type": "string", "maxLength": 200 },
+        "enderecoBairro": { "type": "string", "maxLength": 100 },
+        "enderecoMunicipio": { "type": "string", "maxLength": 100 },
+        "enderecoUf": { "type": "string", "maxLength": 16 },
+        "enderecoCep": { "type": "string", "maxLength": 24 },
+        "empresaEmail": { "type": "string", "maxLength": 160 },
+        "empresaTelefone": { "type": "string", "maxLength": 40 },
+        "responsavelNome": { "type": "string", "maxLength": 140 },
+        "responsavelCpf": { "type": "string", "maxLength": 32 },
+        "responsavelEmail": { "type": "string", "maxLength": 160 },
+        "responsavelTelefone": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["id", "cnpj", "razaoSocial", "nomeFantasia", "responsavelNome", "responsavelCpf", "responsavelEmail", "responsavelTelefone", "updatedAt"]
     }
   },
   "firestore": {
@@ -225,7 +276,7 @@
     },
     "/plataforma_config/{configId}": {
       "schema": { "$ref": "#/entities/PlataformaConfig" },
-      "description": "Comunicado global e configurações da plataforma gerenciados pelo Super Admin."
+      "description": "Comunicado global e perfil da operadora gerenciados pelo Super Admin."
     }
   }
 }

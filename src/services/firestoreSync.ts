@@ -17,7 +17,9 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -37,6 +39,7 @@ import {
   StaffMember,
   StaffMessage,
   StaffRole,
+  SuperAdminCompanyProfile,
   Transaction,
   UserRole,
   Vehicle,
@@ -62,6 +65,7 @@ import {
   createInitialSeedState,
   createSeedAdminBasicoProfile,
   createSeedAdminBProfile,
+  createSuperAdminCompanySeed,
   createSuperAdminSeed,
   SEED_EMPRESA_A_ID,
   SEED_EMPRESA_B_ID,
@@ -69,7 +73,7 @@ import {
   SEED_PLATFORM_EMPRESA_ID,
 } from '../data/seedData';
 import { DEFAULT_PAYMENT_FEES } from '../data/fipeCatalog';
-import { normalizeEmpresaPlan } from '../utils/plans';
+import { computeDueAtIsoFromYmd, normalizeEmpresaPlan } from '../utils/plans';
 
 export const COL_EMPRESAS = 'empresas';
 export const COL_EMPRESA_CONFIG = 'empresa_config';
@@ -81,6 +85,7 @@ export const COL_ESTOQUE = 'estoque';
 export const COL_MENSAGENS = 'mensagens_alertas';
 export const COL_PLATAFORMA_CONFIG = 'plataforma_config';
 export const DOC_AVISO_GLOBAL = 'aviso_global';
+export const DOC_PERFIL_OPERADORA = 'perfil_operadora';
 
 export interface UsuarioPerfilDoc {
   id: string;
@@ -95,9 +100,41 @@ export interface UsuarioPerfilDoc {
   cargo: string;
   escala: 'Ativo' | 'Folga';
   paymentNote: string;
+  cpf?: string;
+  mustChangePassword?: boolean;
 }
 
-export function empresaToDoc(empresa: EmpresaRecord) {
+export function resolveEmpresaDueAtTimestamp(
+  empresa: Pick<
+    EmpresaRecord,
+    'assinaturaStatusPagamento' | 'assinaturaProximoVencimento' | 'dueDate' | 'dueAt'
+  >
+): Timestamp | null {
+  if (empresa.assinaturaStatusPagamento === 'isento') {
+    return null;
+  }
+  const effectiveYmd = (
+    empresa.assinaturaProximoVencimento ||
+    empresa.dueDate ||
+    ''
+  ).trim();
+  const ymdIso = computeDueAtIsoFromYmd(effectiveYmd);
+  if (ymdIso) {
+    return Timestamp.fromDate(new Date(ymdIso));
+  }
+  if (empresa.dueAt) {
+    const parsed = new Date(empresa.dueAt);
+    if (!Number.isNaN(parsed.getTime())) {
+      return Timestamp.fromDate(parsed);
+    }
+  }
+  return null;
+}
+
+export function empresaToDoc(
+  empresa: EmpresaRecord,
+  options?: { includeDueAt?: boolean }
+) {
   const history = Array.isArray(empresa.paymentHistory)
     ? empresa.paymentHistory.slice(0, 50).map((item) =>
         cleanFirestorePayload({
@@ -150,6 +187,9 @@ export function empresaToDoc(empresa: EmpresaRecord) {
       ? empresa.assinaturaGateway
       : 'manual';
 
+  const includeDueAt = options?.includeDueAt !== false;
+  const dueAtValue = includeDueAt ? resolveEmpresaDueAtTimestamp(empresa) : null;
+
   return cleanFirestorePayload({
     id: empresa.id,
     nomeFantasia: empresa.nomeFantasia || 'Lava-Jato',
@@ -164,6 +204,7 @@ export function empresaToDoc(empresa: EmpresaRecord) {
     createdAt: empresa.createdAt || new Date().toISOString(),
     approvedAt: empresa.approvedAt || undefined,
     dueDate: empresa.dueDate || undefined,
+    dueAt: dueAtValue,
     internalNotes: empresa.internalNotes || undefined,
     paymentHistory: history,
     assinaturaStatusPagamento: statusPagamento,
@@ -235,6 +276,21 @@ export function parseEmpresaSnapshot(
     ? (rawGateway as EmpresaRecord['assinaturaGateway'])
     : 'manual';
 
+  let parsedDueAt: string | null | undefined = undefined;
+  if ('dueAt' in d) {
+    if (d.dueAt == null) {
+      parsedDueAt = null;
+    } else if (typeof (d.dueAt as { toDate?: () => Date }).toDate === 'function') {
+      parsedDueAt = (d.dueAt as Timestamp).toDate().toISOString();
+    } else if (typeof (d.dueAt as { seconds?: number }).seconds === 'number') {
+      parsedDueAt = new Date(
+        (d.dueAt as { seconds: number }).seconds * 1000
+      ).toISOString();
+    } else if (typeof d.dueAt === 'string') {
+      parsedDueAt = d.dueAt;
+    }
+  }
+
   return {
     id: String(d.id || docId),
     nomeFantasia: String(d.nomeFantasia || 'Lava-Jato'),
@@ -249,6 +305,7 @@ export function parseEmpresaSnapshot(
     createdAt: String(d.createdAt || new Date().toISOString()),
     approvedAt: d.approvedAt ? String(d.approvedAt) : undefined,
     dueDate: d.dueDate ? String(d.dueDate) : undefined,
+    dueAt: parsedDueAt,
     internalNotes: d.internalNotes ? String(d.internalNotes) : undefined,
     paymentHistory: paymentHistory.length > 0 ? paymentHistory : undefined,
     assinaturaStatusPagamento,
@@ -312,28 +369,97 @@ export function buildEmpresaConfigPayload(
   });
 }
 
-export function superAdminToUsuarioDoc(uid: string, email?: string | null) {
+export function superAdminToUsuarioDoc(uid: string) {
   const seedSuper = createSuperAdminSeed();
   return cleanFirestorePayload({
     id: uid,
     empresaId: SEED_PLATFORM_EMPRESA_ID,
     nome: seedSuper.nome,
+    cpf: seedSuper.cpf,
     usuario: seedSuper.usuario,
     perfil: 'super_admin',
     comissao: 0,
     telefone: seedSuper.telefone,
     ativo: true,
-    email: email || seedSuper.email,
+    email: seedSuper.email,
     cargo: seedSuper.cargo,
     escala: 'Ativo',
     paymentNote: '',
   });
 }
 
-export function adminToUsuarioDoc(admin: AdminProfile, empresaId?: string) {
+export function superAdminCompanyToDoc(profile: SuperAdminCompanyProfile) {
+  return cleanFirestorePayload({
+    id: DOC_PERFIL_OPERADORA,
+    cnpj: String(profile.cnpj || '').slice(0, 32),
+    tipoEstabelecimento: String(profile.tipoEstabelecimento || 'Matriz').slice(0, 40),
+    razaoSocial: String(profile.razaoSocial || '').slice(0, 200),
+    nomeFantasia: String(profile.nomeFantasia || '').slice(0, 160),
+    dataAbertura: String(profile.dataAbertura || '').slice(0, 32),
+    porte: String(profile.porte || '').slice(0, 32),
+    naturezaJuridica: String(profile.naturezaJuridica || '').slice(0, 140),
+    situacaoCadastral: String(profile.situacaoCadastral || '').slice(0, 40),
+    situacaoDesde: String(profile.situacaoDesde || '').slice(0, 32),
+    cnaePrincipal: String(profile.cnaePrincipal || '').slice(0, 200),
+    cnaesSecundarios: Array.isArray(profile.cnaesSecundarios)
+      ? profile.cnaesSecundarios.map((s) => String(s).trim()).filter(Boolean).slice(0, 30)
+      : [],
+    enderecoLogradouro: String(profile.enderecoLogradouro || '').slice(0, 200),
+    enderecoBairro: String(profile.enderecoBairro || '').slice(0, 100),
+    enderecoMunicipio: String(profile.enderecoMunicipio || '').slice(0, 100),
+    enderecoUf: String(profile.enderecoUf || '').slice(0, 16),
+    enderecoCep: String(profile.enderecoCep || '').slice(0, 24),
+    empresaEmail: String(profile.empresaEmail || '').slice(0, 160),
+    empresaTelefone: String(profile.empresaTelefone || '').slice(0, 40),
+    responsavelNome: String(profile.responsavelNome || '').slice(0, 140),
+    responsavelCpf: String(profile.responsavelCpf || '').slice(0, 32),
+    responsavelEmail: String(profile.responsavelEmail || '').slice(0, 160),
+    responsavelTelefone: String(profile.responsavelTelefone || '').slice(0, 40),
+    updatedAt: profile.updatedAt || new Date().toISOString(),
+    updatedBy: profile.updatedBy ? String(profile.updatedBy).slice(0, 120) : undefined,
+  });
+}
+
+export function parseSuperAdminCompanySnapshot(
+  d: Record<string, unknown>
+): SuperAdminCompanyProfile {
+  const seed = createSuperAdminCompanySeed();
+  return {
+    id: DOC_PERFIL_OPERADORA,
+    cnpj: String(d.cnpj || seed.cnpj),
+    tipoEstabelecimento: String(d.tipoEstabelecimento || seed.tipoEstabelecimento),
+    razaoSocial: String(d.razaoSocial || seed.razaoSocial),
+    nomeFantasia: String(d.nomeFantasia || seed.nomeFantasia),
+    dataAbertura: String(d.dataAbertura || seed.dataAbertura),
+    porte: String(d.porte || seed.porte),
+    naturezaJuridica: String(d.naturezaJuridica || seed.naturezaJuridica),
+    situacaoCadastral: String(d.situacaoCadastral || seed.situacaoCadastral),
+    situacaoDesde: String(d.situacaoDesde || seed.situacaoDesde),
+    cnaePrincipal: String(d.cnaePrincipal || seed.cnaePrincipal),
+    cnaesSecundarios: Array.isArray(d.cnaesSecundarios)
+      ? d.cnaesSecundarios.map((s) => String(s))
+      : seed.cnaesSecundarios,
+    enderecoLogradouro: String(d.enderecoLogradouro || seed.enderecoLogradouro),
+    enderecoBairro: String(d.enderecoBairro || seed.enderecoBairro),
+    enderecoMunicipio: String(d.enderecoMunicipio || seed.enderecoMunicipio),
+    enderecoUf: String(d.enderecoUf || seed.enderecoUf),
+    enderecoCep: String(d.enderecoCep || seed.enderecoCep),
+    empresaEmail: String(d.empresaEmail || seed.empresaEmail),
+    empresaTelefone: String(d.empresaTelefone || seed.empresaTelefone),
+    responsavelNome: String(d.responsavelNome || seed.responsavelNome),
+    responsavelCpf: String(d.responsavelCpf || seed.responsavelCpf),
+    responsavelEmail: String(d.responsavelEmail || seed.responsavelEmail),
+    responsavelTelefone: String(d.responsavelTelefone || seed.responsavelTelefone),
+    updatedAt: String(d.updatedAt || seed.updatedAt),
+    updatedBy: d.updatedBy ? String(d.updatedBy) : seed.updatedBy,
+  };
+}
+
+export function adminToUsuarioDoc(admin: AdminProfile, empresaId: string) {
+  const targetEmpresaId = empresaId || admin.empresaId;
   return cleanFirestorePayload({
     id: admin.id,
-    empresaId: empresaId || admin.empresaId || SEED_EMPRESA_A_ID,
+    empresaId: targetEmpresaId,
     nome: admin.name,
     usuario: admin.username,
     perfil: 'admin',
@@ -347,10 +473,11 @@ export function adminToUsuarioDoc(admin: AdminProfile, empresaId?: string) {
   });
 }
 
-export function staffToUsuarioDoc(member: StaffMember, empresaId?: string) {
+export function staffToUsuarioDoc(member: StaffMember, empresaId: string) {
+  const targetEmpresaId = empresaId || member.empresaId;
   return cleanFirestorePayload({
     id: member.id,
-    empresaId: empresaId || member.empresaId || SEED_EMPRESA_A_ID,
+    empresaId: targetEmpresaId,
     nome: member.name,
     usuario: member.username,
     perfil: member.perfil || 'funcionario',
@@ -361,6 +488,7 @@ export function staffToUsuarioDoc(member: StaffMember, empresaId?: string) {
     cargo: member.role,
     escala: member.status === 'Folga' ? 'Folga' : 'Ativo',
     paymentNote: member.paymentNote || '',
+    mustChangePassword: Boolean(member.mustChangePassword),
   });
 }
 
@@ -402,7 +530,7 @@ export function parseUsuarioSnapshot(
   );
   const empresaId = String(
     d.empresaId ||
-      (perfil === 'super_admin' ? SEED_PLATFORM_EMPRESA_ID : SEED_EMPRESA_A_ID)
+      (perfil === 'super_admin' ? SEED_PLATFORM_EMPRESA_ID : '')
   );
 
   return {
@@ -428,6 +556,8 @@ export function parseUsuarioSnapshot(
     cargo: rawCargo,
     escala,
     paymentNote: String(d.paymentNote || ''),
+    cpf: d.cpf ? String(d.cpf) : undefined,
+    mustChangePassword: Boolean(d.mustChangePassword ?? d.must_change_password ?? false),
   };
 }
 
@@ -472,7 +602,7 @@ export function vehicleCustomerToDoc(
 ) {
   return cleanFirestorePayload({
     id: vehicle.id,
-    empresaId: vehicle.empresaId || empresaId,
+    empresaId,
     plate: vehicle.plate,
     model: vehicle.model,
     color: vehicle.color || '',
@@ -491,7 +621,7 @@ export function vehicleCustomerToDoc(
 export function orderToAtendimentoDoc(order: WashOrder, empresaId: string) {
   return cleanFirestorePayload({
     id: order.id,
-    empresaId: order.empresaId || empresaId,
+    empresaId,
     plate: order.plate,
     vehicleId: order.vehicleId,
     customerId: order.customerId,
@@ -511,6 +641,20 @@ export function orderToAtendimentoDoc(order: WashOrder, empresaId: string) {
     cardFeeAmount: order.cardFeeAmount,
     netAmount: order.netAmount,
     installments: order.installments,
+    discountAmount: order.discountAmount,
+    discountAuthorizedBy: order.discountAuthorizedBy || undefined,
+    version:
+      typeof order.version === 'number' && order.version >= 1
+        ? order.version
+        : 1,
+    updatedAt: order.updatedAt || order.statusChangedAt || order.createdAt,
+    updatedByName: order.updatedByName || undefined,
+    refundedAt: order.refundedAt || undefined,
+    refundedByName: order.refundedByName || undefined,
+    refundReason: order.refundReason || undefined,
+    canceledAt: order.canceledAt || undefined,
+    canceledByName: order.canceledByName || undefined,
+    cancelReason: order.cancelReason || undefined,
     notes: order.notes || undefined,
     createdAt: order.createdAt,
     statusChangedAt: order.statusChangedAt || order.createdAt,
@@ -520,10 +664,73 @@ export function orderToAtendimentoDoc(order: WashOrder, empresaId: string) {
   });
 }
 
+export function parseAtendimentoSnap(
+  docId: string,
+  d: Record<string, unknown>,
+  fallbackEmpresaId: string
+): WashOrder {
+  const rawStatus = String(d.status || 'Aguardando');
+  const status: WashOrder['status'] =
+    rawStatus === 'Lavando' ||
+    rawStatus === 'Pronto' ||
+    rawStatus === 'Concluído' ||
+    rawStatus === 'Cancelado' ||
+    rawStatus === 'Estornado'
+      ? rawStatus
+      : 'Aguardando';
+
+  return {
+    id: String(d.id || docId),
+    empresaId: String(d.empresaId || fallbackEmpresaId),
+    plate: String(d.plate || ''),
+    vehicleId: String(d.vehicleId || ''),
+    customerId: String(d.customerId || ''),
+    serviceType: String(d.serviceType || ''),
+    price: Number(d.price) || 0,
+    status,
+    staffId: d.staffId ? String(d.staffId) : undefined,
+    commissionPercent: Number(d.commissionPercent) || 0,
+    commissionPaid: Boolean(d.commissionPaid),
+    commissionSettled:
+      typeof d.commissionSettled === 'boolean' ? d.commissionSettled : undefined,
+    paymentMethod: d.paymentMethod ? String(d.paymentMethod) : undefined,
+    grossAmount: typeof d.grossAmount === 'number' ? d.grossAmount : undefined,
+    cardFeePercent:
+      typeof d.cardFeePercent === 'number' ? d.cardFeePercent : undefined,
+    cardFeeAmount:
+      typeof d.cardFeeAmount === 'number' ? d.cardFeeAmount : undefined,
+    netAmount: typeof d.netAmount === 'number' ? d.netAmount : undefined,
+    installments: typeof d.installments === 'number' ? d.installments : undefined,
+    discountAmount:
+      typeof d.discountAmount === 'number' ? d.discountAmount : undefined,
+    discountAuthorizedBy: d.discountAuthorizedBy
+      ? String(d.discountAuthorizedBy)
+      : undefined,
+    version:
+      typeof d.version === 'number' && d.version >= 1 ? d.version : 1,
+    updatedAt: d.updatedAt ? String(d.updatedAt) : undefined,
+    updatedByName: d.updatedByName ? String(d.updatedByName) : undefined,
+    refundedAt: d.refundedAt ? String(d.refundedAt) : undefined,
+    refundedByName: d.refundedByName ? String(d.refundedByName) : undefined,
+    refundReason: d.refundReason ? String(d.refundReason) : undefined,
+    canceledAt: d.canceledAt ? String(d.canceledAt) : undefined,
+    canceledByName: d.canceledByName ? String(d.canceledByName) : undefined,
+    cancelReason: d.cancelReason ? String(d.cancelReason) : undefined,
+    notes: d.notes ? String(d.notes) : undefined,
+    createdAt: String(d.createdAt || new Date().toISOString()),
+    statusChangedAt: String(
+      d.statusChangedAt || d.createdAt || new Date().toISOString()
+    ),
+    completedAt: d.completedAt ? String(d.completedAt) : undefined,
+    createdByName: d.createdByName ? String(d.createdByName) : undefined,
+    completedByName: d.completedByName ? String(d.completedByName) : undefined,
+  };
+}
+
 export function transactionToFinanceiroDoc(trx: Transaction, empresaId: string) {
   return cleanFirestorePayload({
     id: trx.id,
-    empresaId: trx.empresaId || empresaId,
+    empresaId,
     type: trx.type,
     category: trx.category,
     description: trx.description,
@@ -533,6 +740,10 @@ export function transactionToFinanceiroDoc(trx: Transaction, empresaId: string) 
     feeAmount: trx.feeAmount,
     netAmount: trx.netAmount,
     installments: trx.installments,
+    discountAmount: trx.discountAmount,
+    discountAuthorizedBy: trx.discountAuthorizedBy || undefined,
+    refundReason: trx.refundReason || undefined,
+    refundedByName: trx.refundedByName || undefined,
     paymentMethod: trx.paymentMethod,
     date: trx.date,
     orderId: trx.orderId && trx.orderId.trim() ? trx.orderId.trim() : undefined,
@@ -545,7 +756,7 @@ export function transactionToFinanceiroDoc(trx: Transaction, empresaId: string) 
 export function inventoryToEstoqueDoc(item: InventoryItem, empresaId: string) {
   return cleanFirestorePayload({
     id: item.id,
-    empresaId: item.empresaId || empresaId,
+    empresaId,
     name: item.name,
     unit: item.unit,
     quantity: Math.max(0, Number(item.quantity) || 0),
@@ -559,7 +770,7 @@ export function messageToAlertaDoc(msg: StaffMessage, empresaId: string) {
   const isRead = Boolean(msg.lida || msg.readAt);
   return cleanFirestorePayload({
     id: msg.id,
-    empresaId: msg.empresaId || empresaId,
+    empresaId,
     recipientId: msg.recipientId,
     senderName: msg.senderName,
     text: msg.text,
@@ -731,10 +942,28 @@ export async function inicializarDadosPadrao(
 
   if (existingUserDoc && isSeedAccount && hasRawEmpresaId) {
     if (existingUserDoc.perfil === 'super_admin') {
-      const [empA, empC] = await Promise.all([
+      const [empA, empC, operadoraSnap] = await Promise.all([
         fetchEmpresaDocById(SEED_EMPRESA_A_ID),
         fetchEmpresaDocById(SEED_EMPRESA_C_ID),
+        getDoc(doc(db, COL_PLATAFORMA_CONFIG, DOC_PERFIL_OPERADORA)).catch(() => null),
       ]);
+      if (
+        existingUserDoc.nome === 'Super Administrador LavaFácil' ||
+        existingUserDoc.nome === 'Super Administrador' ||
+        existingUserDoc.email === 'superadmin@lavafacil.app' ||
+        !existingUserDoc.cpf
+      ) {
+        await setDoc(
+          doc(db, COL_USUARIOS, currentUser.uid),
+          superAdminToUsuarioDoc(currentUser.uid)
+        ).catch(() => {});
+      }
+      if (!operadoraSnap || !operadoraSnap.exists()) {
+        await setDoc(
+          doc(db, COL_PLATAFORMA_CONFIG, DOC_PERFIL_OPERADORA),
+          superAdminCompanyToDoc(createSuperAdminCompanySeed())
+        ).catch(() => {});
+      }
       if (empA && empC) return false;
     } else {
       const emp = await fetchEmpresaDocById(existingUserDoc.empresaId);
@@ -833,8 +1062,18 @@ export async function inicializarDadosPadrao(
 
     await setDoc(
       doc(superDb, COL_USUARIOS, superUid),
-      superAdminToUsuarioDoc(superUid, superEmail)
+      superAdminToUsuarioDoc(superUid)
     );
+
+    const operadoraSnap = await getDoc(
+      doc(superDb, COL_PLATAFORMA_CONFIG, DOC_PERFIL_OPERADORA)
+    ).catch(() => null);
+    if (!operadoraSnap || !operadoraSnap.exists()) {
+      await setDoc(
+        doc(superDb, COL_PLATAFORMA_CONFIG, DOC_PERFIL_OPERADORA),
+        superAdminCompanyToDoc(createSuperAdminCompanySeed())
+      ).catch(() => {});
+    }
 
     const empAModel = empresasSeed.find((e) => e.id === SEED_EMPRESA_A_ID)!;
     const empBModel = empresasSeed.find((e) => e.id === SEED_EMPRESA_B_ID)!;
@@ -862,12 +1101,13 @@ export async function inicializarDadosPadrao(
         empresaToDoc(empARecord)
       );
     } else {
-      const rawPlano = String(empASnap.data()?.plano || '');
-      if (rawPlano !== 'patio_organizado' && rawPlano !== 'gestao_total') {
-        const parsedA = parseEmpresaSnapshot(
-          empASnap.id,
-          empASnap.data() as Record<string, unknown>
-        );
+      const dataA = empASnap.data() as Record<string, unknown>;
+      const rawPlano = String(dataA?.plano || '');
+      if (
+        (rawPlano !== 'patio_organizado' && rawPlano !== 'gestao_total') ||
+        !('dueAt' in dataA)
+      ) {
+        const parsedA = parseEmpresaSnapshot(empASnap.id, dataA);
         await setDoc(doc(superDb, COL_EMPRESAS, empARecord.id), empresaToDoc(parsedA));
       }
     }
@@ -881,12 +1121,13 @@ export async function inicializarDadosPadrao(
         empresaToDoc(empBRecord)
       );
     } else {
-      const rawPlano = String(empBSnap.data()?.plano || '');
-      if (rawPlano !== 'patio_organizado' && rawPlano !== 'gestao_total') {
-        const parsedB = parseEmpresaSnapshot(
-          empBSnap.id,
-          empBSnap.data() as Record<string, unknown>
-        );
+      const dataB = empBSnap.data() as Record<string, unknown>;
+      const rawPlano = String(dataB?.plano || '');
+      if (
+        (rawPlano !== 'patio_organizado' && rawPlano !== 'gestao_total') ||
+        !('dueAt' in dataB)
+      ) {
+        const parsedB = parseEmpresaSnapshot(empBSnap.id, dataB);
         await setDoc(doc(superDb, COL_EMPRESAS, empBRecord.id), empresaToDoc(parsedB));
       }
     }
@@ -899,6 +1140,12 @@ export async function inicializarDadosPadrao(
         doc(superDb, COL_EMPRESAS, empCRecord.id),
         empresaToDoc(empCRecord)
       );
+    } else {
+      const dataC = empCSnap.data() as Record<string, unknown>;
+      if (!('dueAt' in dataC)) {
+        const parsedC = parseEmpresaSnapshot(empCSnap.id, dataC);
+        await setDoc(doc(superDb, COL_EMPRESAS, empCRecord.id), empresaToDoc(parsedC));
+      }
     }
 
     // Usuários da Empresa A (admin + equipe), Empresa B (adminb) e Empresa C (basico)
@@ -1033,7 +1280,10 @@ export async function registerEmpresaAndOwnerInFirestore(params: {
   if (!db) return;
   const { empresa, adminProfile } = params;
   try {
-    await setDoc(doc(db, COL_EMPRESAS, empresa.id), empresaToDoc(empresa));
+    await setDoc(
+      doc(db, COL_EMPRESAS, empresa.id),
+      empresaToDoc(empresa, { includeDueAt: false })
+    );
     await setDoc(
       doc(db, COL_USUARIOS, adminProfile.id),
       adminToUsuarioDoc(adminProfile, empresa.id)
@@ -1062,12 +1312,32 @@ export async function updateEmpresaInFirestore(empresa: EmpresaRecord) {
   }
 }
 
+export async function syncEmpresaDueAtInFirestore(
+  empresa: EmpresaRecord
+): Promise<void> {
+  if (!db || !empresa.id) return;
+  try {
+    await updateDoc(doc(db, COL_EMPRESAS, empresa.id), {
+      dueAt: resolveEmpresaDueAtTimestamp(empresa),
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    if (msg.includes('permission') || msg.includes('insufficient')) {
+      handleFirestoreError(
+        error,
+        OperationType.UPDATE,
+        `${COL_EMPRESAS}/${empresa.id}`
+      );
+    }
+  }
+}
+
 export async function resetFirestoreToDemoData(
   currentState: LavaFacilState,
   currentAdminUser: User | null,
   empresaId: string
 ): Promise<void> {
-  if (!db || !currentAdminUser) return;
+  if (!db || !currentAdminUser || empresaId !== SEED_EMPRESA_A_ID) return;
   try {
     const deleteBatch = writeBatch(db);
     for (const v of currentState.vehicles) {
@@ -1154,6 +1424,55 @@ export async function deleteUsuarioFromFirestore(id: string) {
   }
 }
 
+export async function completeUsuarioMandatoryPasswordChangeInFirestore(
+  uid: string
+) {
+  if (!db || !uid) return;
+  try {
+    await updateDoc(doc(db, COL_USUARIOS, uid), {
+      mustChangePassword: false,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${COL_USUARIOS}/${uid}`);
+  }
+}
+
+export async function setStaffMustChangePasswordInFirestore(uid: string) {
+  if (!db || !uid) return;
+  try {
+    await updateDoc(doc(db, COL_USUARIOS, uid), {
+      mustChangePassword: true,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${COL_USUARIOS}/${uid}`);
+  }
+}
+
+export async function saveSuperAdminUsuarioProfileToFirestore(
+  uid: string,
+  params: {
+    nome: string;
+    cpf: string;
+    email: string;
+    telefone: string;
+  }
+) {
+  if (!db || !uid) return;
+  try {
+    await updateDoc(
+      doc(db, COL_USUARIOS, uid),
+      cleanFirestorePayload({
+        nome: params.nome.trim().slice(0, 120),
+        cpf: params.cpf.trim().slice(0, 24),
+        email: params.email.trim().slice(0, 140),
+        telefone: params.telefone.trim().slice(0, 40),
+      })
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${COL_USUARIOS}/${uid}`);
+  }
+}
+
 export async function saveClienteVeiculoToFirestore(
   vehicle: Vehicle,
   customer: Customer | undefined,
@@ -1209,6 +1528,299 @@ export async function saveTransactionToFirestore(
       OperationType.WRITE,
       `${COL_FINANCEIRO}/${trx.id}`
     );
+  }
+}
+
+export interface OrderTransactionResult {
+  ok: boolean;
+  conflict?: boolean;
+  error?: string;
+  latestOrder?: WashOrder;
+}
+
+export async function updateAtendimentoTransactional(params: {
+  orderId: string;
+  empresaId: string;
+  expectedVersion: number;
+  requireNonTerminal?: boolean;
+  updater: (current: WashOrder) => WashOrder;
+}): Promise<OrderTransactionResult> {
+  if (!db || !params.empresaId) return { ok: true };
+  try {
+    const orderRef = doc(db, COL_ATENDIMENTOS, params.orderId);
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(orderRef);
+      if (!snap.exists()) {
+        return {
+          ok: false,
+          conflict: true,
+          error: 'Atendimento não encontrado na nuvem.',
+        };
+      }
+      const rawData = snap.data() as Record<string, unknown>;
+      if (String(rawData.empresaId || '') !== params.empresaId) {
+        return {
+          ok: false,
+          conflict: true,
+          error: 'Atendimento não pertence à empresa ativa.',
+        };
+      }
+      const serverOrder = parseAtendimentoSnap(
+        snap.id,
+        rawData,
+        params.empresaId
+      );
+      if (
+        params.requireNonTerminal &&
+        (serverOrder.status === 'Concluído' ||
+          serverOrder.status === 'Estornado' ||
+          serverOrder.status === 'Cancelado')
+      ) {
+        return {
+          ok: false,
+          conflict: true,
+          error:
+            serverOrder.status === 'Estornado'
+              ? 'Este atendimento foi estornado e não pode ser alterado.'
+              : serverOrder.status === 'Cancelado'
+              ? 'Este atendimento foi cancelado e não pode ser alterado.'
+              : 'Este atendimento já foi concluído por outro aparelho.',
+          latestOrder: serverOrder,
+        };
+      }
+      const serverVersion = serverOrder.version ?? 1;
+      if (serverVersion !== params.expectedVersion) {
+        return {
+          ok: false,
+          conflict: true,
+          error:
+            'Este atendimento acabou de ser atualizado por outro aparelho.',
+          latestOrder: serverOrder,
+        };
+      }
+      const nextOrder: WashOrder = {
+        ...params.updater(serverOrder),
+        version: serverVersion + 1,
+        updatedAt: new Date().toISOString(),
+      };
+      tx.set(orderRef, orderToAtendimentoDoc(nextOrder, params.empresaId));
+      return { ok: true, latestOrder: nextOrder };
+    });
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.UPDATE,
+      `${COL_ATENDIMENTOS}/${params.orderId}`
+    );
+    return {
+      ok: false,
+      error: 'Erro ao sincronizar atualização do atendimento.',
+    };
+  }
+}
+
+export async function completeAtendimentoTransactional(params: {
+  order: WashOrder;
+  transactions: Transaction[];
+  empresaId: string;
+  expectedVersion: number;
+}): Promise<OrderTransactionResult> {
+  if (!db || !params.empresaId) return { ok: true, latestOrder: params.order };
+  const firestore = db;
+  try {
+    const orderRef = doc(firestore, COL_ATENDIMENTOS, params.order.id);
+    return await runTransaction(firestore, async (tx) => {
+      const snap = await tx.get(orderRef);
+      if (!snap.exists()) {
+        return {
+          ok: false,
+          conflict: true,
+          error: 'Atendimento não encontrado na nuvem.',
+        };
+      }
+      const rawData = snap.data() as Record<string, unknown>;
+      if (String(rawData.empresaId || '') !== params.empresaId) {
+        return {
+          ok: false,
+          conflict: true,
+          error: 'Atendimento não pertence à empresa ativa.',
+        };
+      }
+      const serverOrder = parseAtendimentoSnap(
+        snap.id,
+        rawData,
+        params.empresaId
+      );
+      if (
+        serverOrder.status === 'Concluído' ||
+        serverOrder.status === 'Estornado' ||
+        serverOrder.status === 'Cancelado'
+      ) {
+        return {
+          ok: false,
+          conflict: true,
+          error:
+            serverOrder.status === 'Estornado'
+              ? 'Este atendimento foi estornado por um administrador.'
+              : serverOrder.status === 'Cancelado'
+              ? 'Este atendimento foi cancelado porque o cliente desistiu.'
+              : 'Este atendimento já foi concluído e pago em outro aparelho.',
+          latestOrder: serverOrder,
+        };
+      }
+      const serverVersion = serverOrder.version ?? 1;
+      if (serverVersion !== params.expectedVersion) {
+        return {
+          ok: false,
+          conflict: true,
+          error:
+            'Este atendimento foi atualizado em outro aparelho antes do recebimento.',
+          latestOrder: serverOrder,
+        };
+      }
+      const finalOrder: WashOrder = {
+        ...params.order,
+        version: serverVersion + 1,
+        updatedAt: params.order.completedAt || new Date().toISOString(),
+      };
+      tx.set(orderRef, orderToAtendimentoDoc(finalOrder, params.empresaId));
+      for (const trx of params.transactions) {
+        tx.set(
+          doc(firestore, COL_FINANCEIRO, trx.id),
+          transactionToFinanceiroDoc(trx, params.empresaId)
+        );
+      }
+      return { ok: true, latestOrder: finalOrder };
+    });
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `${COL_ATENDIMENTOS}/${params.order.id}`
+    );
+    return {
+      ok: false,
+      error: 'Não foi possível concluir o pagamento na nuvem.',
+    };
+  }
+}
+
+export async function refundAtendimentoTransactional(params: {
+  orderId: string;
+  empresaId: string;
+  expectedVersion: number;
+  reason: string;
+  refundedByName: string;
+  refundedAt: string;
+  refundTransaction: Transaction;
+  commissionTrxIdsToDelete: string[];
+}): Promise<OrderTransactionResult> {
+  if (!db || !params.empresaId) return { ok: true };
+  const firestore = db;
+  try {
+    const orderRef = doc(firestore, COL_ATENDIMENTOS, params.orderId);
+    const uniqueComIds = Array.from(
+      new Set([`trx-com-${params.orderId}`, ...params.commissionTrxIdsToDelete])
+    ).filter(Boolean);
+    const comRefs = uniqueComIds.map((id) => doc(firestore, COL_FINANCEIRO, id));
+
+    return await runTransaction(firestore, async (tx) => {
+      const orderSnap = await tx.get(orderRef);
+      const comSnaps = await Promise.all(comRefs.map((ref) => tx.get(ref)));
+
+      if (!orderSnap.exists()) {
+        return {
+          ok: false,
+          conflict: true,
+          error: 'Atendimento não encontrado na nuvem.',
+        };
+      }
+
+      const rawOrderData = orderSnap.data() as Record<string, unknown>;
+      if (String(rawOrderData.empresaId || '') !== params.empresaId) {
+        return {
+          ok: false,
+          conflict: true,
+          error: 'Atendimento não pertence à empresa ativa.',
+        };
+      }
+
+      const serverOrder = parseAtendimentoSnap(
+        orderSnap.id,
+        rawOrderData,
+        params.empresaId
+      );
+
+      if (serverOrder.status === 'Estornado') {
+        return {
+          ok: false,
+          conflict: true,
+          error: 'Este atendimento já foi estornado anteriormente.',
+          latestOrder: serverOrder,
+        };
+      }
+      if (serverOrder.status !== 'Concluído') {
+        return {
+          ok: false,
+          conflict: true,
+          error: 'Somente lavagens já concluídas e pagas podem ser estornadas.',
+          latestOrder: serverOrder,
+        };
+      }
+
+      const serverVersion = serverOrder.version ?? 1;
+      if (serverVersion !== params.expectedVersion) {
+        return {
+          ok: false,
+          conflict: true,
+          error:
+            'Este atendimento foi atualizado em outro aparelho. Tente novamente.',
+          latestOrder: serverOrder,
+        };
+      }
+
+      const refundedOrder: WashOrder = {
+        ...serverOrder,
+        status: 'Estornado',
+        commissionPaid: false,
+        commissionSettled: false,
+        refundedAt: params.refundedAt,
+        refundedByName: params.refundedByName,
+        refundReason: params.reason,
+        statusChangedAt: params.refundedAt,
+        updatedAt: params.refundedAt,
+        updatedByName: params.refundedByName,
+        version: serverVersion + 1,
+      };
+
+      tx.set(orderRef, orderToAtendimentoDoc(refundedOrder, params.empresaId));
+      tx.set(
+        doc(firestore, COL_FINANCEIRO, params.refundTransaction.id),
+        transactionToFinanceiroDoc(params.refundTransaction, params.empresaId)
+      );
+
+      for (const comSnap of comSnaps) {
+        if (
+          comSnap.exists() &&
+          comSnap.data()?.empresaId === params.empresaId &&
+          comSnap.data()?.category === 'Comissão / Equipe'
+        ) {
+          tx.delete(comSnap.ref);
+        }
+      }
+
+      return { ok: true, latestOrder: refundedOrder };
+    });
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `${COL_ATENDIMENTOS}/${params.orderId}`
+    );
+    return {
+      ok: false,
+      error: 'Erro ao registrar estorno no servidor.',
+    };
   }
 }
 
@@ -1284,9 +1896,11 @@ export async function saveMensagemToFirestore(
 
 export async function markMensagemReadInFirestore(
   msg: StaffMessage,
-  readAt: string
+  readAt: string,
+  empresaId: string
 ) {
-  if (!db) return;
+  if (!db || !empresaId) return;
+  if (msg.empresaId && msg.empresaId !== empresaId) return;
   try {
     await updateDoc(doc(db, COL_MENSAGENS, msg.id), {
       readAt,
@@ -1458,6 +2072,52 @@ export async function savePlatformAnnouncementToFirestore(
   }
 }
 
+export function subscribeToSuperAdminCompany(callbacks: {
+  onCompany: (company: SuperAdminCompanyProfile | null) => void;
+}): () => void {
+  if (!db) return () => {};
+  return onSnapshot(
+    doc(db, COL_PLATAFORMA_CONFIG, DOC_PERFIL_OPERADORA),
+    (snap) => {
+      if (!snap.exists()) {
+        callbacks.onCompany(null);
+        return;
+      }
+      callbacks.onCompany(
+        parseSuperAdminCompanySnapshot(snap.data() as Record<string, unknown>)
+      );
+    },
+    (error) => {
+      const msg = error instanceof Error ? error.message.toLowerCase() : '';
+      if (msg.includes('permission') || msg.includes('insufficient')) {
+        handleFirestoreError(
+          error,
+          OperationType.GET,
+          `${COL_PLATAFORMA_CONFIG}/${DOC_PERFIL_OPERADORA}`
+        );
+      }
+    }
+  );
+}
+
+export async function saveSuperAdminCompanyToFirestore(
+  profile: SuperAdminCompanyProfile
+) {
+  if (!db) return;
+  try {
+    await setDoc(
+      doc(db, COL_PLATAFORMA_CONFIG, DOC_PERFIL_OPERADORA),
+      superAdminCompanyToDoc(profile)
+    );
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `${COL_PLATAFORMA_CONFIG}/${DOC_PERFIL_OPERADORA}`
+    );
+  }
+}
+
 export async function sendOwnerPasswordResetEmail(
   usernameOrEmail: string
 ): Promise<string> {
@@ -1559,6 +2219,7 @@ export interface FirestoreSyncCallbacks {
   onInitialReady: () => void;
   onSyncStatus: (connected: boolean) => void;
   onOwnAccessRevoked?: () => void;
+  onOwnUsuarioUpdate?: (perfilDoc: UsuarioPerfilDoc) => void;
 }
 
 export function subscribeToLavaFacilCollections(
@@ -1605,6 +2266,10 @@ export function subscribeToLavaFacilCollections(
     (snap) => {
       if (snap.exists()) {
         const data = snap.data();
+        if (data.empresaId && String(data.empresaId) !== empresaId) {
+          markStreamReady(COL_EMPRESA_CONFIG);
+          return;
+        }
         callbacks.onPatchState((prev) => ({
           ...prev,
           empresaId,
@@ -1642,6 +2307,7 @@ export function subscribeToLavaFacilCollections(
             snap.id,
             snap.data() as Record<string, unknown>
           );
+          callbacks.onOwnUsuarioUpdate?.(parsed);
           if (!parsed.ativo) {
             callbacks.onOwnAccessRevoked?.();
           }
@@ -1665,6 +2331,10 @@ export function subscribeToLavaFacilCollections(
             docSnap.id,
             docSnap.data() as Record<string, unknown>
           );
+          if (parsed.empresaId !== empresaId) return;
+          if (parsed.id === options.uid) {
+            callbacks.onOwnUsuarioUpdate?.(parsed);
+          }
           if (parsed.perfil === 'admin' && parsed.cargo === 'Administrador') {
             nextAdmin = {
               id: parsed.id,
@@ -1697,6 +2367,7 @@ export function subscribeToLavaFacilCollections(
               email: parsed.email,
               username: parsed.usuario,
               passwordHash: '',
+              mustChangePassword: Boolean(parsed.mustChangePassword),
               accessEnabled: parsed.ativo,
               status: parsed.escala,
               paymentNote: parsed.paymentNote,
@@ -1729,11 +2400,12 @@ export function subscribeToLavaFacilCollections(
       const customerMap = new Map<string, Customer>();
       snap.forEach((docSnap) => {
         const d = docSnap.data();
+        if (d.empresaId && String(d.empresaId) !== empresaId) return;
         const vehicleId = d.id || docSnap.id;
         const customerId = d.customerId || `cli-${vehicleId}`;
         vehiclesList.push({
           id: vehicleId,
-          empresaId: d.empresaId || empresaId,
+          empresaId,
           plate: d.plate || '',
           customerId,
           model: d.model || '',
@@ -1745,7 +2417,7 @@ export function subscribeToLavaFacilCollections(
         if (!customerMap.has(customerId)) {
           customerMap.set(customerId, {
             id: customerId,
-            empresaId: d.empresaId || empresaId,
+            empresaId,
             name: d.customerName || 'Cliente',
             phone: d.customerPhone || '',
             cpf: d.customerCpf || '',
@@ -1774,33 +2446,9 @@ export function subscribeToLavaFacilCollections(
     (snap) => {
       const ordersList: WashOrder[] = [];
       snap.forEach((docSnap) => {
-        const d = docSnap.data();
-        ordersList.push({
-          id: d.id || docSnap.id,
-          empresaId: d.empresaId || empresaId,
-          plate: d.plate || '',
-          vehicleId: d.vehicleId || '',
-          customerId: d.customerId || '',
-          serviceType: d.serviceType || '',
-          price: Number(d.price) || 0,
-          status: d.status || 'Aguardando',
-          staffId: d.staffId,
-          commissionPercent: Number(d.commissionPercent) || 0,
-          commissionPaid: Boolean(d.commissionPaid),
-          commissionSettled: d.commissionSettled,
-          paymentMethod: d.paymentMethod,
-          grossAmount: d.grossAmount,
-          cardFeePercent: d.cardFeePercent,
-          cardFeeAmount: d.cardFeeAmount,
-          netAmount: d.netAmount,
-          installments: d.installments,
-          notes: d.notes,
-          createdAt: d.createdAt || new Date().toISOString(),
-          statusChangedAt: d.statusChangedAt || d.createdAt,
-          completedAt: d.completedAt,
-          createdByName: d.createdByName,
-          completedByName: d.completedByName,
-        });
+        const raw = docSnap.data() as Record<string, unknown>;
+        if (raw.empresaId && String(raw.empresaId) !== empresaId) return;
+        ordersList.push(parseAtendimentoSnap(docSnap.id, raw, empresaId));
       });
       ordersList.sort(
         (a, b) =>
@@ -1828,9 +2476,10 @@ export function subscribeToLavaFacilCollections(
         const trxList: Transaction[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
+          if (d.empresaId && String(d.empresaId) !== empresaId) return;
           trxList.push({
             id: d.id || docSnap.id,
-            empresaId: d.empresaId || empresaId,
+            empresaId,
             type: d.type || 'entrada',
             category: d.category || 'Lavagem',
             description: d.description || '',
@@ -1840,6 +2489,17 @@ export function subscribeToLavaFacilCollections(
             feeAmount: d.feeAmount,
             netAmount: d.netAmount,
             installments: d.installments,
+            discountAmount:
+              typeof d.discountAmount === 'number'
+                ? d.discountAmount
+                : undefined,
+            discountAuthorizedBy: d.discountAuthorizedBy
+              ? String(d.discountAuthorizedBy)
+              : undefined,
+            refundReason: d.refundReason ? String(d.refundReason) : undefined,
+            refundedByName: d.refundedByName
+              ? String(d.refundedByName)
+              : undefined,
             paymentMethod: d.paymentMethod || 'Pix',
             date: d.date || new Date().toISOString(),
             orderId: d.orderId,
@@ -1876,9 +2536,10 @@ export function subscribeToLavaFacilCollections(
         const invList: InventoryItem[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
+          if (d.empresaId && String(d.empresaId) !== empresaId) return;
           invList.push({
             id: d.id || docSnap.id,
-            empresaId: d.empresaId || empresaId,
+            empresaId,
             name: d.name || '',
             unit: d.unit || 'unidades',
             quantity: Number(d.quantity) || 0,
@@ -1924,9 +2585,11 @@ export function subscribeToLavaFacilCollections(
         const msgList: StaffMessage[] = [];
         snap.forEach((docSnap) => {
           const d = docSnap.data();
+          if (d.empresaId && String(d.empresaId) !== empresaId) return;
+          if (!isAdmin && String(d.recipientId || '') !== options.uid) return;
           msgList.push({
             id: d.id || docSnap.id,
-            empresaId: d.empresaId || empresaId,
+            empresaId,
             recipientId: d.recipientId || '',
             senderName: d.senderName || 'Administrador',
             text: d.text || '',

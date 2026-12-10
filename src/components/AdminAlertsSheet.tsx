@@ -103,7 +103,7 @@ export function AdminAlertsSheet({ open, onClose }: AdminAlertsSheetProps) {
 
   const openOrders = useMemo(() => {
     return state.orders
-      .filter((o) => o.status !== 'Concluído')
+      .filter((o) => o.status !== 'Concluído' && o.status !== 'Estornado')
       .sort((a, b) => {
         const aAnchor =
           a.status === 'Aguardando'

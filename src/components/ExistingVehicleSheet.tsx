@@ -68,7 +68,12 @@ export function ExistingVehicleSheet({
   if (!plateQuery || !result) return null;
 
   const { vehicle, customer, orders } = result;
-  const activeOrder = orders.find((o) => o.status !== 'Concluído');
+  const activeOrder = orders.find(
+    (o) =>
+      o.status !== 'Concluído' &&
+      o.status !== 'Estornado' &&
+      o.status !== 'Cancelado'
+  );
   const selectedServices = selectableServices.filter((s) =>
     selectedServiceIds.includes(s.id)
   );

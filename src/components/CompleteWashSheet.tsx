@@ -97,6 +97,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
     netAmount: number;
     discountAmount: number;
   } | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const resolvedCategories =
     availableCategories.length > 0
@@ -129,6 +130,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
       setAuthLoading(false);
       setAuthorizedDiscount(null);
       setCompletedSnapshot(null);
+      setIsSubmitting(false);
     }
   }, [orderId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -263,44 +265,58 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
     showToast('Desconto removido.', 'info');
   };
 
-  const handleConfirmPayment = () => {
-    completeOrderAndPay({
-      orderId: order.id,
-      paymentMethod: resolvedPaymentMethod,
-      serviceSubtotal: subtotalAfterDiscount,
-      receivedAmount: totalToCharge,
-      feePercent: activeFeePercent,
-      feeAmount: calculatedFeeAmount,
-      netAmount: calculatedNetAmount,
-      installments: activeInstallments,
-      staffId: staffId || undefined,
-      discountAmount: appliedDiscountAmount > 0 ? appliedDiscountAmount : undefined,
-      discountAuthorizedBy: authorizedDiscount?.adminName,
-    });
+  const handleConfirmPayment = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const res = await completeOrderAndPay({
+        orderId: order.id,
+        paymentMethod: resolvedPaymentMethod,
+        serviceSubtotal: subtotalAfterDiscount,
+        receivedAmount: totalToCharge,
+        feePercent: activeFeePercent,
+        feeAmount: calculatedFeeAmount,
+        netAmount: calculatedNetAmount,
+        installments: activeInstallments,
+        staffId: isCaixa ? order.staffId : staffId || undefined,
+        discountAmount:
+          appliedDiscountAmount > 0 ? appliedDiscountAmount : undefined,
+        discountAuthorizedBy: authorizedDiscount?.adminName,
+      });
 
-    const msg = buildWhatsAppMessage({
-      customerName: customer?.name || 'Cliente',
-      vehicleModel: vehicle?.model || 'seu carro',
-      plate: order.plate,
-      serviceType: order.serviceType,
-      price: totalToCharge,
-      paymentMethod: resolvedPaymentMethod,
-    });
+      if (!res.order) {
+        if (res.conflict) {
+          onClose();
+        }
+        return;
+      }
 
-    const url = buildWhatsAppLink(customer?.phone || '', msg);
+      const msg = buildWhatsAppMessage({
+        customerName: customer?.name || 'Cliente',
+        vehicleModel: vehicle?.model || 'seu carro',
+        plate: order.plate,
+        serviceType: order.serviceType,
+        price: totalToCharge,
+        paymentMethod: resolvedPaymentMethod,
+      });
 
-    setCompletedSnapshot({
-      message: msg,
-      whatsappUrl: url,
-      paymentLabel: resolvedPaymentMethod,
-      isCardSurcharge: isCardPayment,
-      subtotalAmount: subtotalAfterDiscount,
-      grossAmount: totalToCharge,
-      feePercent: activeFeePercent,
-      feeAmount: calculatedFeeAmount,
-      netAmount: calculatedNetAmount,
-      discountAmount: appliedDiscountAmount,
-    });
+      const url = buildWhatsAppLink(customer?.phone || '', msg);
+
+      setCompletedSnapshot({
+        message: msg,
+        whatsappUrl: url,
+        paymentLabel: resolvedPaymentMethod,
+        isCardSurcharge: isCardPayment,
+        subtotalAmount: subtotalAfterDiscount,
+        grossAmount: totalToCharge,
+        feePercent: activeFeePercent,
+        feeAmount: calculatedFeeAmount,
+        netAmount: calculatedNetAmount,
+        discountAmount: appliedDiscountAmount,
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleCopyMessage = async () => {
@@ -821,19 +837,23 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
           <div className="flex gap-2.5 pt-1">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={onClose}
-              className="flex min-h-[54px] items-center justify-center rounded-xl border border-border bg-background/60 px-4 text-sm font-bold text-foreground transition-colors hover:border-primary/40"
+              className="flex min-h-[54px] items-center justify-center rounded-xl border border-border bg-background/60 px-4 text-sm font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-60"
             >
               Cancelar
             </button>
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={handleConfirmPayment}
-              className="btn-luxury-primary flex min-h-[54px] flex-1 items-center justify-center gap-2 rounded-xl px-5 text-base whitespace-nowrap"
+              className="btn-luxury-primary flex min-h-[54px] flex-1 items-center justify-center gap-2 rounded-xl px-5 text-base whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-70"
             >
               <CheckCircle2 className="h-5 w-5" />
               <span>
-                Confirmar ({formatCurrencyBRL(totalToCharge)})
+                {isSubmitting
+                  ? 'Registrando...'
+                  : `Confirmar (${formatCurrencyBRL(totalToCharge)})`}
               </span>
             </button>
           </div>

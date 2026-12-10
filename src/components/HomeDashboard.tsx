@@ -9,10 +9,12 @@ import {
   Droplets,
   Megaphone,
   Plus,
+  RotateCcw,
   Search,
   Sparkles,
   UserCheck,
   Wallet,
+  XCircle,
 } from 'lucide-react';
 import { useLavaFacil } from '../context/LavaFacilContext';
 import {
@@ -24,6 +26,9 @@ import { WashOrder, WashStatus } from '../types/lavafacil';
 import { PlateQuickRegisterSheet } from './PlateQuickRegisterSheet';
 import { ExistingVehicleSheet } from './ExistingVehicleSheet';
 import { CompleteWashSheet } from './CompleteWashSheet';
+import { RefundOrderSheet } from './RefundOrderSheet';
+import { AddOrderServicesSheet } from './AddOrderServicesSheet';
+import { CancelOrderSheet } from './CancelOrderSheet';
 
 type QueueFilter = 'Todos' | WashStatus;
 
@@ -70,6 +75,9 @@ export function HomeDashboard() {
     null
   );
   const [orderToComplete, setOrderToComplete] = useState<WashOrder | null>(null);
+  const [orderToRefund, setOrderToRefund] = useState<WashOrder | null>(null);
+  const [orderToAddService, setOrderToAddService] = useState<WashOrder | null>(null);
+  const [orderToCancel, setOrderToCancel] = useState<WashOrder | null>(null);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -85,10 +93,16 @@ export function HomeDashboard() {
       Lavando: 1,
       Pronto: 2,
       Concluído: 3,
+      Cancelado: 4,
+      Estornado: 5,
     };
     return state.orders
       .filter(
-        (o) => o.staffId === currentUser.id && o.status !== 'Concluído'
+        (o) =>
+          o.staffId === currentUser.id &&
+          o.status !== 'Concluído' &&
+          o.status !== 'Estornado' &&
+          o.status !== 'Cancelado'
       )
       .sort((a, b) => {
         if (statusPriority[a.status] !== statusPriority[b.status]) {
@@ -131,7 +145,11 @@ export function HomeDashboard() {
   const todayOrders = useMemo(() => {
     return state.orders
       .filter(
-        (o) => isSameCalendarDay(o.createdAt, today) || o.status !== 'Concluído'
+        (o) =>
+          isSameCalendarDay(o.createdAt, today) ||
+          (o.status !== 'Concluído' &&
+            o.status !== 'Estornado' &&
+            o.status !== 'Cancelado')
       )
       .sort((a, b) => {
         const rank: Record<WashStatus, number> = {
@@ -139,6 +157,8 @@ export function HomeDashboard() {
           Lavando: 1,
           Aguardando: 2,
           Concluído: 3,
+          Cancelado: 4,
+          Estornado: 5,
         };
         if (rank[a.status] !== rank[b.status]) {
           return rank[a.status] - rank[b.status];
@@ -161,14 +181,28 @@ export function HomeDashboard() {
         isSameCalendarDay(o.completedAt || o.createdAt, today)
     ).length;
 
-    const todayRevenue = state.transactions
+    const todayEntradas = state.transactions
       .filter(
         (t) => t.type === 'entrada' && isSameCalendarDay(t.date, today)
       )
       .reduce((acc, t) => acc + t.amount, 0);
 
+    const todayEstornos = state.transactions
+      .filter(
+        (t) =>
+          t.type === 'saida' &&
+          t.category === 'Estorno' &&
+          isSameCalendarDay(t.date, today)
+      )
+      .reduce((acc, t) => acc + t.amount, 0);
+
+    const todayRevenue = Math.max(0, todayEntradas - todayEstornos);
+
     const inYardCount = state.orders.filter(
-      (o) => o.status !== 'Concluído'
+      (o) =>
+        o.status !== 'Concluído' &&
+        o.status !== 'Estornado' &&
+        o.status !== 'Cancelado'
     ).length;
 
     return { washedTodayCount, todayRevenue, inYardCount };
@@ -221,6 +255,18 @@ export function HomeDashboard() {
       icon: CheckCircle2,
       classes:
         'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+    },
+    Cancelado: {
+      label: 'Cancelado',
+      icon: XCircle,
+      classes:
+        'border-slate-500/35 bg-slate-500/12 text-slate-700 dark:text-slate-300',
+    },
+    Estornado: {
+      label: 'Estornado',
+      icon: RotateCcw,
+      classes:
+        'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300',
     },
   };
 
@@ -443,7 +489,7 @@ export function HomeDashboard() {
         </div>
 
         <form onSubmit={handleSearchSubmit} className="flex gap-2">
-          <div className="relative flex-1">
+          <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
@@ -513,7 +559,7 @@ export function HomeDashboard() {
                 );
               })
             ) : (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-primary/45 bg-primary/10 px-3.5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-primary/45 bg-primary/10 px-3.5 py-3">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-foreground">
                     Placa{' '}
@@ -621,7 +667,15 @@ export function HomeDashboard() {
         {/* Filter bar */}
         <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
           {(
-            ['Todos', 'Aguardando', 'Lavando', 'Pronto', 'Concluído'] as QueueFilter[]
+            [
+              'Todos',
+              'Aguardando',
+              'Lavando',
+              'Pronto',
+              'Concluído',
+              'Cancelado',
+              'Estornado',
+            ] as QueueFilter[]
           ).map((tab) => {
             const active = filter === tab;
             const count =
@@ -633,7 +687,7 @@ export function HomeDashboard() {
                 key={tab}
                 type="button"
                 onClick={() => setFilter(tab)}
-                className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors ${
+                className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors ${
                   active
                     ? 'border-primary bg-primary text-white dark:text-slate-950'
                     : 'border-border bg-surface text-muted-foreground hover:text-foreground'
@@ -689,7 +743,7 @@ export function HomeDashboard() {
                       <button
                         type="button"
                         onClick={() => setSelectedExistingPlate(order.plate)}
-                        className="min-w-0 text-left transition-opacity hover:opacity-80"
+                        className="min-w-0 flex-1 text-left transition-opacity hover:opacity-80"
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-kpi rounded-lg border border-border bg-background/75 px-2.5 py-1 text-sm font-bold tracking-wide text-foreground">
@@ -706,7 +760,8 @@ export function HomeDashboard() {
                           {vehicle?.model || 'Veículo'}
                         </h3>
                         <p className="mt-0.5 text-xs text-muted-foreground">
-                          {customer?.name || 'Cliente'} · {vehicle?.color || ''} · Chegou às {timeStr}
+                          {customer?.name || 'Cliente'}
+                          {vehicle?.color ? ` · ${vehicle.color}` : ''} · Chegou às {timeStr}
                         </p>
                       </button>
 
@@ -714,10 +769,25 @@ export function HomeDashboard() {
                         <p className="font-kpi text-lg font-bold text-foreground">
                           {formatCurrencyBRL(order.price)}
                         </p>
-                        <p className="text-xs font-medium text-sky-700 dark:text-primary">
-                          {order.serviceType}
-                        </p>
                       </div>
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-background/50 px-3 py-2">
+                      <p className="min-w-0 flex-1 break-words text-xs font-medium leading-relaxed text-sky-700 dark:text-primary">
+                        {order.serviceType}
+                      </p>
+                      {order.status !== 'Concluído' &&
+                        order.status !== 'Estornado' &&
+                        order.status !== 'Cancelado' && (
+                          <button
+                            type="button"
+                            onClick={() => setOrderToAddService(order)}
+                            className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-[11px] font-bold text-sky-800 transition-colors hover:bg-primary/20 dark:text-primary"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>Mais serviços</span>
+                          </button>
+                        )}
                     </div>
 
                     {order.notes && (
@@ -733,7 +803,9 @@ export function HomeDashboard() {
                         <span>Responsável:</span>
                       </div>
 
-                      {order.status === 'Concluído' ? (
+                      {order.status === 'Concluído' ||
+                      order.status === 'Estornado' ||
+                      order.status === 'Cancelado' ? (
                         <span className="text-xs font-semibold text-foreground">
                           {responsibleName || 'Não informado'}
                           {order.paymentMethod ? ` · Pago no ${order.paymentMethod}` : ''}
@@ -751,7 +823,7 @@ export function HomeDashboard() {
                               m?.defaultCommissionPercent ?? 0
                             );
                           }}
-                          className="luxury-input min-h-[36px] rounded-lg px-2.5 text-xs font-semibold"
+                          className="luxury-input min-h-[44px] rounded-lg px-2.5 text-xs font-semibold"
                         >
                           <option value="">Escolher lavador</option>
                           {state.staff.map((m) => (
@@ -765,6 +837,28 @@ export function HomeDashboard() {
                         </select>
                       )}
                     </div>
+
+                    {order.status === 'Cancelado' && (
+                      <div className="mt-2 rounded-lg border border-border bg-background/70 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                        <span className="font-bold text-foreground">Cancelado</span>
+                        {order.canceledByName
+                          ? ` por ${order.canceledByName.split(' ')[0]}`
+                          : ''}
+                        {order.cancelReason
+                          ? `: ${order.cancelReason}`
+                          : ' (cliente desistiu)'}
+                      </div>
+                    )}
+
+                    {order.status === 'Estornado' && order.refundReason && (
+                      <div className="mt-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-800 dark:text-rose-200">
+                        <span className="font-bold">Estornado</span>
+                        {order.refundedByName
+                          ? ` por ${order.refundedByName.split(' ')[0]}`
+                          : ''}
+                        {`: ${order.refundReason}`}
+                      </div>
+                    )}
 
                     {/* Admin-only discreet audit trail */}
                     {isAdmin && (order.createdByName || order.completedByName) && (
@@ -786,8 +880,10 @@ export function HomeDashboard() {
                   </div>
 
                   {/* Quick action buttons */}
-                  {order.status !== 'Concluído' && (
-                    <div className="flex gap-2 pt-1">
+                  {order.status !== 'Concluído' &&
+                  order.status !== 'Estornado' &&
+                  order.status !== 'Cancelado' ? (
+                    <div className="flex flex-wrap gap-2 pt-1">
                       {order.status === 'Aguardando' && (
                         <button
                           type="button"
@@ -831,11 +927,35 @@ export function HomeDashboard() {
                         order.status === 'Pronto' && (
                           <div className="flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                             <CheckCircle2 className="h-4 w-4" />
-                            <span>Pronto · Aguardando recebimento no caixa</span>
+                            <span>Pronto · Aguardando caixa</span>
                           </div>
                         )
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => setOrderToCancel(order)}
+                        title="Cancelar atendimento (cliente desistiu)"
+                        className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-500/20 dark:text-rose-300"
+                      >
+                        <XCircle className="h-4 w-4" />
+                        <span>Cancelar</span>
+                      </button>
                     </div>
+                  ) : (
+                    isAdmin &&
+                    order.status === 'Concluído' && (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setOrderToRefund(order)}
+                          className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-500/20 dark:text-rose-300"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          <span>Estornar Lavagem</span>
+                        </button>
+                      </div>
+                    )
                   )}
                 </article>
               );
@@ -860,6 +980,31 @@ export function HomeDashboard() {
       <CompleteWashSheet
         order={orderToComplete}
         onClose={() => setOrderToComplete(null)}
+      />
+
+      <RefundOrderSheet
+        order={orderToRefund}
+        onClose={() => setOrderToRefund(null)}
+      />
+
+      <AddOrderServicesSheet
+        order={
+          orderToAddService
+            ? state.orders.find((o) => o.id === orderToAddService.id) ||
+              orderToAddService
+            : null
+        }
+        onClose={() => setOrderToAddService(null)}
+      />
+
+      <CancelOrderSheet
+        order={
+          orderToCancel
+            ? state.orders.find((o) => o.id === orderToCancel.id) ||
+              orderToCancel
+            : null
+        }
+        onClose={() => setOrderToCancel(null)}
       />
     </div>
   );

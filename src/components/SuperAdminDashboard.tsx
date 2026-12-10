@@ -38,12 +38,14 @@ import {
   EmpresaPlan,
   EmpresaRecord,
   EmpresaStatus,
+  SuperAdminCompanyProfile,
 } from '../types/lavafacil';
 import {
   ASSINATURA_GATEWAY_OPTIONS,
   ASSINATURA_METODO_OPTIONS,
   ASSINATURA_STATUS_OPTIONS,
   PLAN_LIST,
+  computeRenewedDueDateYmd,
   getAssinaturaGatewayLabel,
   getAssinaturaMetodoLabel,
   getAssinaturaStatusLabel,
@@ -198,6 +200,7 @@ export function SuperAdminDashboard() {
     empresas,
     platformUsuarios,
     platformAnnouncement,
+    superAdminCompany,
     currentUser,
     cloudStatus,
     theme,
@@ -212,6 +215,7 @@ export function SuperAdminDashboard() {
     updateEmpresaDetails,
     sendOwnerPasswordReset,
     savePlatformAnnouncement,
+    saveSuperAdminProfileAndCompany,
     logout,
   } = useLavaFacil();
 
@@ -238,6 +242,14 @@ export function SuperAdminDashboard() {
   const [annMsgDraft, setAnnMsgDraft] = useState('');
   const [annTipoDraft, setAnnTipoDraft] = useState<'info' | 'warning'>('info');
   const [savingAnnouncement, setSavingAnnouncement] = useState(false);
+
+  // Modal de Perfil do Super Admin & Dados da Empresa Operadora
+  const [companyModalOpen, setCompanyModalOpen] = useState(false);
+  const [companyDraft, setCompanyDraft] =
+    useState<SuperAdminCompanyProfile>(superAdminCompany);
+  const [cnaesTextDraft, setCnaesTextDraft] = useState('');
+  const [companyFormError, setCompanyFormError] = useState('');
+  const [savingCompany, setSavingCompany] = useState(false);
 
   // Modal de Detalhes, Assinatura e Suporte da Empresa
   const [supportEmpresaId, setSupportEmpresaId] = useState<string | null>(null);
@@ -445,6 +457,37 @@ export function SuperAdminDashboard() {
     }
   };
 
+  const openCompanyProfileModal = () => {
+    setCompanyDraft(superAdminCompany);
+    setCnaesTextDraft((superAdminCompany.cnaesSecundarios || []).join('\n'));
+    setCompanyFormError('');
+    setCompanyModalOpen(true);
+  };
+
+  const handleSaveCompanyProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingCompany) return;
+    setCompanyFormError('');
+    setSavingCompany(true);
+    try {
+      const cnaesList = cnaesTextDraft
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const res = await saveSuperAdminProfileAndCompany({
+        ...companyDraft,
+        cnaesSecundarios: cnaesList,
+      });
+      if (!res.ok && res.error) {
+        setCompanyFormError(res.error);
+        return;
+      }
+      setCompanyModalOpen(false);
+    } finally {
+      setSavingCompany(false);
+    }
+  };
+
   const openSupportModal = (emp: EmpresaRecord) => {
     setSupportEmpresaId(emp.id);
     setDetailNomeFantasia(emp.nomeFantasia);
@@ -492,18 +535,10 @@ export function SuperAdminDashboard() {
     if (!supportEmpresa) return;
     setBusyId(supportEmpresa.id);
     try {
-      const baseDateSource =
-        supportEmpresa.assinaturaProximoVencimento || supportEmpresa.dueDate;
-      let baseDate = new Date();
-      if (baseDateSource && /^\d{4}-\d{2}-\d{2}$/.test(baseDateSource)) {
-        const [y, m, d] = baseDateSource.split('-').map(Number);
-        baseDate = new Date(y, m - 1, d);
-      }
-      baseDate.setDate(baseDate.getDate() + 30);
-      const yyyy = baseDate.getFullYear();
-      const mm = String(baseDate.getMonth() + 1).padStart(2, '0');
-      const dd = String(baseDate.getDate()).padStart(2, '0');
-      const expectedNextDue = `${yyyy}-${mm}-${dd}`;
+      const expectedNextDue = computeRenewedDueDateYmd(
+        supportEmpresa.assinaturaProximoVencimento || supportEmpresa.dueDate,
+        30
+      );
 
       await renewEmpresa30Days(supportEmpresa.id, {
         assinaturaMetodo: modalSubMetodo,
@@ -583,6 +618,17 @@ export function SuperAdminDashboard() {
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
+              onClick={openCompanyProfileModal}
+              aria-label="Perfil & Empresa"
+              title="Perfil & Empresa"
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border bg-surface/80 px-3 text-xs font-bold whitespace-nowrap text-foreground transition-colors hover:border-primary/40 hover:bg-surface"
+            >
+              <Building2 className="h-4 w-4 text-primary" />
+              <span className="hidden sm:inline">Perfil &amp; Empresa</span>
+            </button>
+
+            <button
+              type="button"
               onClick={openAnnouncementModal}
               className={`flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold whitespace-nowrap transition-colors ${
                 platformAnnouncement?.ativo
@@ -631,7 +677,7 @@ export function SuperAdminDashboard() {
       {/* Main Content */}
       <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
         {/* Platform Title */}
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-primary">
               Painel do Super Administrador
@@ -639,10 +685,23 @@ export function SuperAdminDashboard() {
             <h1 className="font-display text-2xl font-extrabold tracking-tight text-foreground">
               Gestão de Lava-Jatos Assinantes
             </h1>
+            <p className="font-kpi mt-1 text-xs text-muted-foreground">
+              {superAdminCompany.nomeFantasia} · CNPJ {superAdminCompany.cnpj} · Resp.:{' '}
+              <span className="font-semibold text-foreground">
+                {superAdminCompany.responsavelNome}
+              </span>{' '}
+              (CPF {superAdminCompany.responsavelCpf})
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Logado como {currentUser?.name || 'Super Admin'} · Visão administrativa da plataforma
-          </p>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>
+              Logado como {currentUser?.name || superAdminCompany.responsavelNome} ·{' '}
+              {currentUser?.email || superAdminCompany.responsavelEmail} · Tel.:{' '}
+              <span className="font-kpi">
+                {currentUser?.phone || superAdminCompany.responsavelTelefone}
+              </span>
+            </span>
+          </div>
         </div>
 
         {/* Aviso Global da Plataforma (Barra discreta) */}
@@ -1952,6 +2011,442 @@ export function SuperAdminDashboard() {
             </section>
           </div>
         )}
+      </BottomSheet>
+
+      {/* Modal: Perfil do Super Admin & Dados Cadastrais da Empresa Operadora (CNPJ) */}
+      <BottomSheet
+        open={companyModalOpen}
+        onClose={() => setCompanyModalOpen(false)}
+        title="Perfil & Empresa (Super Admin)"
+        subtitle="Cadastro oficial da empresa operadora (CNPJ) e dados do responsável legal"
+      >
+        <form onSubmit={handleSaveCompanyProfile} className="space-y-5">
+          {companyFormError && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/12 px-3.5 py-2.5 text-sm font-medium text-rose-700 dark:text-rose-200">
+              {companyFormError}
+            </div>
+          )}
+
+          {/* Seção 1: Responsável / Super Admin */}
+          <section className="space-y-3 rounded-2xl border border-border bg-background/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-primary">
+                <User className="h-4 w-4" />
+                <span>Responsável / Super Administrador</span>
+              </div>
+              <span className="font-kpi text-[11px] font-semibold text-muted-foreground">
+                Login da plataforma: @{currentUser?.username || 'superadmin'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Nome completo *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={companyDraft.responsavelNome}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      responsavelNome: e.target.value,
+                    }))
+                  }
+                  className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  CPF *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={companyDraft.responsavelCpf}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      responsavelCpf: e.target.value,
+                    }))
+                  }
+                  className="luxury-input font-kpi min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  E-mail do responsável *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={companyDraft.responsavelEmail}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      responsavelEmail: e.target.value,
+                    }))
+                  }
+                  className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Telefone / WhatsApp *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={companyDraft.responsavelTelefone}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      responsavelTelefone: e.target.value,
+                    }))
+                  }
+                  className="luxury-input font-kpi min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Seção 2: Dados da Empresa (CNPJ) */}
+          <section className="space-y-3 rounded-2xl border border-border bg-background/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-foreground">
+                <Building2 className="h-4 w-4 text-primary" />
+                <span>Dados da Empresa (Comprovante CNPJ)</span>
+              </div>
+              <span className="font-kpi text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                {companyDraft.situacaoCadastral} · Desde {companyDraft.situacaoDesde}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  CNPJ *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={companyDraft.cnpj}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({ ...p, cnpj: e.target.value }))
+                  }
+                  className="luxury-input font-kpi min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Estabelecimento / Porte
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={companyDraft.tipoEstabelecimento}
+                    onChange={(e) =>
+                      setCompanyDraft((p) => ({
+                        ...p,
+                        tipoEstabelecimento: e.target.value,
+                      }))
+                    }
+                    placeholder="Matriz"
+                    className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                  />
+                  <input
+                    type="text"
+                    value={companyDraft.porte}
+                    onChange={(e) =>
+                      setCompanyDraft((p) => ({ ...p, porte: e.target.value }))
+                    }
+                    placeholder="ME"
+                    className="luxury-input font-kpi min-h-[42px] w-full rounded-xl px-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Razão Social / Nome Empresarial *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={companyDraft.razaoSocial}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      razaoSocial: e.target.value,
+                    }))
+                  }
+                  className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Nome Fantasia *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={companyDraft.nomeFantasia}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      nomeFantasia: e.target.value,
+                    }))
+                  }
+                  className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Data de Abertura
+                </label>
+                <input
+                  type="text"
+                  value={companyDraft.dataAbertura}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      dataAbertura: e.target.value,
+                    }))
+                  }
+                  className="luxury-input font-kpi min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Natureza Jurídica
+                </label>
+                <input
+                  type="text"
+                  value={companyDraft.naturezaJuridica}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      naturezaJuridica: e.target.value,
+                    }))
+                  }
+                  className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Situação Cadastral
+                </label>
+                <input
+                  type="text"
+                  value={companyDraft.situacaoCadastral}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      situacaoCadastral: e.target.value,
+                    }))
+                  }
+                  className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Data da Situação Cadastral
+                </label>
+                <input
+                  type="text"
+                  value={companyDraft.situacaoDesde}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      situacaoDesde: e.target.value,
+                    }))
+                  }
+                  className="luxury-input font-kpi min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  CNAE Principal
+                </label>
+                <input
+                  type="text"
+                  value={companyDraft.cnaePrincipal}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      cnaePrincipal: e.target.value,
+                    }))
+                  }
+                  className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  CNAEs Secundários (um por linha)
+                </label>
+                <textarea
+                  rows={4}
+                  value={cnaesTextDraft}
+                  onChange={(e) => setCnaesTextDraft(e.target.value)}
+                  className="luxury-input w-full rounded-xl px-3 py-2 text-xs leading-relaxed"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Endereço (Logradouro)
+                </label>
+                <input
+                  type="text"
+                  value={companyDraft.enderecoLogradouro}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      enderecoLogradouro: e.target.value,
+                    }))
+                  }
+                  className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Bairro
+                </label>
+                <input
+                  type="text"
+                  value={companyDraft.enderecoBairro}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      enderecoBairro: e.target.value,
+                    }))
+                  }
+                  className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-foreground">
+                    Município
+                  </label>
+                  <input
+                    type="text"
+                    value={companyDraft.enderecoMunicipio}
+                    onChange={(e) =>
+                      setCompanyDraft((p) => ({
+                        ...p,
+                        enderecoMunicipio: e.target.value,
+                      }))
+                    }
+                    className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-foreground">
+                    UF
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={2}
+                    value={companyDraft.enderecoUf}
+                    onChange={(e) =>
+                      setCompanyDraft((p) => ({
+                        ...p,
+                        enderecoUf: e.target.value.toUpperCase(),
+                      }))
+                    }
+                    className="luxury-input font-kpi min-h-[42px] w-full rounded-xl px-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  CEP
+                </label>
+                <input
+                  type="text"
+                  value={companyDraft.enderecoCep}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      enderecoCep: e.target.value,
+                    }))
+                  }
+                  className="luxury-input font-kpi min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Telefone da Empresa
+                </label>
+                <input
+                  type="text"
+                  value={companyDraft.empresaTelefone}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      empresaTelefone: e.target.value,
+                    }))
+                  }
+                  className="luxury-input font-kpi min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  E-mail da Empresa
+                </label>
+                <input
+                  type="email"
+                  value={companyDraft.empresaEmail}
+                  onChange={(e) =>
+                    setCompanyDraft((p) => ({
+                      ...p,
+                      empresaEmail: e.target.value,
+                    }))
+                  }
+                  className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+            </div>
+          </section>
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCompanyModalOpen(false)}
+              className="min-h-[44px] rounded-xl border border-border px-4 text-xs font-bold text-muted-foreground hover:text-foreground"
+            >
+              Fechar
+            </button>
+            <button
+              type="submit"
+              disabled={savingCompany}
+              className="btn-electric inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-5 text-xs font-bold disabled:opacity-60"
+            >
+              <Save className="h-4 w-4" />
+              <span>
+                {savingCompany ? 'Salvando...' : 'Salvar Dados do Super Admin'}
+              </span>
+            </button>
+          </div>
+        </form>
       </BottomSheet>
     </div>
   );

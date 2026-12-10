@@ -1,7 +1,8 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Rede de segurança padrão (nega tudo que não for explicitamente liberado)
+    // Rede de segurança padrão (nega tudo que não for explicitamente liberado;
+    // qualquer nova coleção operacional no futuro inicia bloqueada e deve usar belongsToActiveEmpresa)
     match /{document=**} {
       allow read, write: if false;
     }
@@ -40,14 +41,29 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/empresas/$(empId)).data;
     }
 
+    function isEmpresaDocNotExpired(empresaData) {
+      return !('dueAt' in empresaData)
+        || empresaData.dueAt == null
+        || (('assinaturaStatusPagamento' in empresaData) && empresaData.assinaturaStatusPagamento == 'isento')
+        || request.time <= empresaData.dueAt;
+    }
+
     function isEmpresaAtiva(empId) {
       return empresaExists(empId)
         && getEmpresa(empId).status == 'ativo'
-        && getEmpresa(empId).ativo == true;
+        && getEmpresa(empId).ativo == true
+        && isEmpresaDocNotExpired(getEmpresa(empId));
+    }
+
+    function mustChangePasswordActive() {
+      return userDocExists()
+        && ('mustChangePassword' in currentUsuario())
+        && currentUsuario().mustChangePassword == true;
     }
 
     function belongsToActiveEmpresa(empId) {
       return isActiveUsuario()
+        && !mustChangePasswordActive()
         && currentUsuario().perfil in ['admin', 'caixa', 'funcionario']
         && currentUsuario().empresaId == empId
         && isEmpresaAtiva(currentUsuario().empresaId);
@@ -100,7 +116,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'nomeFantasia', 'cnpj', 'nomeDono', 'email', 'telefone',
           'plano', 'status', 'ativo', 'ownerUid', 'createdAt',
-          'approvedAt', 'dueDate', 'internalNotes', 'paymentHistory',
+          'approvedAt', 'dueDate', 'dueAt', 'internalNotes', 'paymentHistory',
           'assinaturaStatusPagamento', 'assinaturaMetodo', 'assinaturaGateway',
           'assinaturaIdExterno', 'assinaturaUltimoPagamentoEm',
           'assinaturaProximoVencimento', 'historicoAssinatura'
@@ -118,6 +134,7 @@ service cloud.firestore {
         && isNonEmptyStr(data.createdAt, 64)
         && isOptStr(data, 'approvedAt', 64)
         && isOptStr(data, 'dueDate', 32)
+        && (!('dueAt' in data) || data.dueAt == null || data.dueAt is timestamp)
         && isOptStr(data, 'internalNotes', 500)
         && (
           !('paymentHistory' in data)
@@ -169,7 +186,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'empresaId', 'nome', 'usuario', 'perfil', 'comissao', 'telefone', 'ativo'])
         && data.keys().hasOnly([
           'id', 'empresaId', 'nome', 'usuario', 'perfil', 'comissao', 'telefone', 'ativo',
-          'email', 'cargo', 'escala', 'paymentNote'
+          'email', 'cargo', 'escala', 'paymentNote', 'cpf', 'mustChangePassword'
         ])
         && isValidId(data.id)
         && isValidId(data.empresaId)
@@ -182,7 +199,9 @@ service cloud.firestore {
         && isOptStr(data, 'email', 140)
         && isOptStr(data, 'cargo', 60)
         && (!('escala' in data) || data.escala in ['Ativo', 'Folga'])
-        && isOptStr(data, 'paymentNote', 240);
+        && isOptStr(data, 'paymentNote', 240)
+        && isOptStr(data, 'cpf', 24)
+        && isOptBool(data, 'mustChangePassword');
     }
 
     function isValidClienteVeiculo(data) {
@@ -216,8 +235,10 @@ service cloud.firestore {
           'id', 'empresaId', 'plate', 'vehicleId', 'customerId', 'serviceType', 'price', 'status',
           'staffId', 'commissionPercent', 'commissionPaid', 'commissionSettled',
           'paymentMethod', 'grossAmount', 'cardFeePercent', 'cardFeeAmount',
-          'netAmount', 'installments', 'notes', 'createdAt', 'statusChangedAt',
-          'completedAt', 'createdByName', 'completedByName'
+          'netAmount', 'installments', 'discountAmount', 'discountAuthorizedBy',
+          'version', 'updatedAt', 'updatedByName', 'refundedAt', 'refundedByName', 'refundReason',
+          'canceledAt', 'canceledByName', 'cancelReason',
+          'notes', 'createdAt', 'statusChangedAt', 'completedAt', 'createdByName', 'completedByName'
         ])
         && isValidId(data.id)
         && isValidId(data.empresaId)
@@ -226,7 +247,7 @@ service cloud.firestore {
         && isValidId(data.customerId)
         && isNonEmptyStr(data.serviceType, 200)
         && data.price is number && data.price >= 0
-        && data.status in ['Aguardando', 'Lavando', 'Pronto', 'Concluído']
+        && data.status in ['Aguardando', 'Lavando', 'Pronto', 'Concluído', 'Cancelado', 'Estornado']
         && (!('staffId' in data) || isValidId(data.staffId))
         && data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 100
         && data.commissionPaid is bool
@@ -237,6 +258,17 @@ service cloud.firestore {
         && isOptNum(data, 'cardFeeAmount')
         && isOptNum(data, 'netAmount')
         && (!('installments' in data) || (data.installments is number && data.installments >= 1 && data.installments <= 12))
+        && isOptNum(data, 'discountAmount')
+        && isOptStr(data, 'discountAuthorizedBy', 120)
+        && (!('version' in data) || (data.version is number && data.version >= 1))
+        && isOptStr(data, 'updatedAt', 64)
+        && isOptStr(data, 'updatedByName', 120)
+        && isOptStr(data, 'refundedAt', 64)
+        && isOptStr(data, 'refundedByName', 120)
+        && isOptStr(data, 'refundReason', 240)
+        && isOptStr(data, 'canceledAt', 64)
+        && isOptStr(data, 'canceledByName', 120)
+        && isOptStr(data, 'cancelReason', 240)
         && isOptStr(data, 'notes', 400)
         && isNonEmptyStr(data.createdAt, 64)
         && isOptStr(data, 'statusChangedAt', 64)
@@ -249,13 +281,14 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'empresaId', 'type', 'category', 'description', 'amount', 'paymentMethod', 'date'])
         && data.keys().hasOnly([
           'id', 'empresaId', 'type', 'category', 'description', 'amount', 'grossAmount',
-          'feePercent', 'feeAmount', 'netAmount', 'installments', 'paymentMethod',
-          'date', 'orderId', 'createdByName', 'createdAtRef', 'completedByName'
+          'feePercent', 'feeAmount', 'netAmount', 'installments',
+          'discountAmount', 'discountAuthorizedBy', 'refundReason', 'refundedByName',
+          'paymentMethod', 'date', 'orderId', 'createdByName', 'createdAtRef', 'completedByName'
         ])
         && isValidId(data.id)
         && isValidId(data.empresaId)
         && data.type in ['entrada', 'saida']
-        && data.category in ['Lavagem', 'Produtos', 'Água e Luz', 'Comissão / Equipe', 'Outros']
+        && data.category in ['Lavagem', 'Produtos', 'Água e Luz', 'Comissão / Equipe', 'Estorno', 'Outros']
         && isNonEmptyStr(data.description, 240)
         && data.amount is number && data.amount >= 0
         && isOptNum(data, 'grossAmount')
@@ -263,6 +296,10 @@ service cloud.firestore {
         && isOptNum(data, 'feeAmount')
         && isOptNum(data, 'netAmount')
         && (!('installments' in data) || (data.installments is number && data.installments >= 1 && data.installments <= 12))
+        && isOptNum(data, 'discountAmount')
+        && isOptStr(data, 'discountAuthorizedBy', 120)
+        && isOptStr(data, 'refundReason', 240)
+        && isOptStr(data, 'refundedByName', 120)
         && isNonEmptyStr(data.paymentMethod, 80)
         && isNonEmptyStr(data.date, 64)
         && (!('orderId' in data) || isValidId(data.orderId))
@@ -320,6 +357,47 @@ service cloud.firestore {
         && isOptStr(data, 'updatedBy', 120);
     }
 
+    function isValidPlataformaOperadora(data) {
+      return data.keys().hasAll([
+        'id', 'cnpj', 'razaoSocial', 'nomeFantasia',
+        'responsavelNome', 'responsavelCpf', 'responsavelEmail', 'responsavelTelefone', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'id', 'cnpj', 'tipoEstabelecimento', 'razaoSocial', 'nomeFantasia',
+          'dataAbertura', 'porte', 'naturezaJuridica', 'situacaoCadastral', 'situacaoDesde',
+          'cnaePrincipal', 'cnaesSecundarios', 'enderecoLogradouro', 'enderecoBairro',
+          'enderecoMunicipio', 'enderecoUf', 'enderecoCep', 'empresaEmail', 'empresaTelefone',
+          'responsavelNome', 'responsavelCpf', 'responsavelEmail', 'responsavelTelefone',
+          'updatedAt', 'updatedBy'
+        ])
+        && isValidId(data.id)
+        && data.id == 'perfil_operadora'
+        && isNonEmptyStr(data.cnpj, 32)
+        && isOptStr(data, 'tipoEstabelecimento', 40)
+        && isNonEmptyStr(data.razaoSocial, 200)
+        && isNonEmptyStr(data.nomeFantasia, 160)
+        && isOptStr(data, 'dataAbertura', 32)
+        && isOptStr(data, 'porte', 32)
+        && isOptStr(data, 'naturezaJuridica', 140)
+        && isOptStr(data, 'situacaoCadastral', 40)
+        && isOptStr(data, 'situacaoDesde', 32)
+        && isOptStr(data, 'cnaePrincipal', 200)
+        && (!('cnaesSecundarios' in data) || (data.cnaesSecundarios is list && data.cnaesSecundarios.size() <= 30))
+        && isOptStr(data, 'enderecoLogradouro', 200)
+        && isOptStr(data, 'enderecoBairro', 100)
+        && isOptStr(data, 'enderecoMunicipio', 100)
+        && isOptStr(data, 'enderecoUf', 16)
+        && isOptStr(data, 'enderecoCep', 24)
+        && isOptStr(data, 'empresaEmail', 160)
+        && isOptStr(data, 'empresaTelefone', 40)
+        && isNonEmptyStr(data.responsavelNome, 140)
+        && isNonEmptyStr(data.responsavelCpf, 32)
+        && isNonEmptyStr(data.responsavelEmail, 160)
+        && isNonEmptyStr(data.responsavelTelefone, 40)
+        && isNonEmptyStr(data.updatedAt, 64)
+        && isOptStr(data, 'updatedBy', 120);
+    }
+
     // Documento de teste de conectividade inicial (somente leitura)
     match /test/connection {
       allow get: if true;
@@ -345,6 +423,7 @@ service cloud.firestore {
             && incoming().ativo == false
             && incoming().assinaturaStatusPagamento == 'pendente'
             && incoming().assinaturaGateway == 'manual'
+            && (!('dueAt' in incoming()) || incoming().dueAt == null)
             && (!('assinaturaIdExterno' in incoming()) || incoming().assinaturaIdExterno == '')
             && !('assinaturaUltimoPagamentoEm' in incoming())
             && (!('historicoAssinatura' in incoming()) || incoming().historicoAssinatura.size() == 0)
@@ -371,6 +450,7 @@ service cloud.firestore {
           isEmpresaAdmin(configId)
           || (
             isSignedIn()
+            && (!userDocExists() || !mustChangePasswordActive())
             && empresaExists(configId)
             && getEmpresa(configId).ownerUid == request.auth.uid
           )
@@ -390,6 +470,7 @@ service cloud.firestore {
         || isSuperAdmin()
         || (
           isActiveUsuario()
+          && !mustChangePasswordActive()
           && currentUsuario().perfil in ['admin', 'funcionario']
           && resource.data.empresaId == currentUsuario().empresaId
           && isEmpresaAtiva(resource.data.empresaId)
@@ -398,6 +479,7 @@ service cloud.firestore {
       allow list: if isSuperAdmin()
         || (
           isActiveUsuario()
+          && !mustChangePasswordActive()
           && currentUsuario().perfil in ['admin', 'funcionario']
           && resource.data.empresaId == currentUsuario().empresaId
           && isEmpresaAtiva(currentUsuario().empresaId)
@@ -419,6 +501,7 @@ service cloud.firestore {
             request.auth.uid == userId
             && incoming().perfil == 'admin'
             && incoming().ativo == true
+            && (!('mustChangePassword' in incoming()) || incoming().mustChangePassword == false)
             && empresaExists(incoming().empresaId)
             && getEmpresa(incoming().empresaId).ownerUid == request.auth.uid
           )
@@ -451,11 +534,28 @@ service cloud.firestore {
                 )
               )
               || (
-                isEmpresaFuncionario(existing().empresaId)
+                isActiveUsuario()
+                && currentUsuario().perfil in ['funcionario', 'caixa', 'admin']
+                && currentUsuario().empresaId == existing().empresaId
+                && isEmpresaAtiva(existing().empresaId)
                 && request.auth.uid == userId
                 && incoming().perfil == existing().perfil
                 && incoming().ativo == existing().ativo
                 && incoming().comissao == existing().comissao
+                && incoming().usuario == existing().usuario
+                && (
+                  (
+                    ('mustChangePassword' in existing())
+                    && existing().mustChangePassword == true
+                    && incoming().mustChangePassword == false
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['mustChangePassword'])
+                  )
+                  || (
+                    !mustChangePasswordActive()
+                    && currentUsuario().perfil == 'funcionario'
+                    && (!('mustChangePassword' in incoming()) || incoming().mustChangePassword == false)
+                  )
+                )
               )
             )
           )
@@ -471,6 +571,7 @@ service cloud.firestore {
       allow list: if belongsToActiveEmpresa(resource.data.empresaId);
       allow create: if isValidId(vehicleId)
         && isValidClienteVeiculo(incoming())
+        && incoming().id == vehicleId
         && (isEmpresaAdmin(incoming().empresaId) || isEmpresaFuncionario(incoming().empresaId));
       allow update: if isValidId(vehicleId)
         && isValidClienteVeiculo(incoming())
@@ -485,23 +586,73 @@ service cloud.firestore {
       allow list: if belongsToActiveEmpresa(resource.data.empresaId);
       allow create: if isValidId(orderId)
         && isValidAtendimento(incoming())
+        && incoming().id == orderId
+        && incoming().status in ['Aguardando', 'Lavando', 'Pronto']
         && (isEmpresaAdmin(incoming().empresaId) || isEmpresaFuncionario(incoming().empresaId));
       allow update: if isValidId(orderId)
         && isValidAtendimento(incoming())
         && incoming().id == existing().id
         && incoming().empresaId == existing().empresaId
         && incoming().createdAt == existing().createdAt
+        && !(existing().status in ['Estornado', 'Cancelado'])
+        && (!('version' in incoming()) || !('version' in existing()) || incoming().version >= existing().version)
         && (
-          isEmpresaAdmin(existing().empresaId)
-          || isEmpresaFuncionario(existing().empresaId)
+          (
+            isEmpresaAdmin(existing().empresaId)
+            && (
+              (existing().status == 'Concluído' && incoming().status == 'Concluído')
+              || (
+                existing().status == 'Concluído'
+                && incoming().status == 'Estornado'
+                && 'refundReason' in incoming()
+                && isNonEmptyStr(incoming().refundReason, 240)
+                && 'refundedAt' in incoming()
+                && isNonEmptyStr(incoming().refundedAt, 64)
+                && 'refundedByName' in incoming()
+                && isNonEmptyStr(incoming().refundedByName, 120)
+              )
+              || (
+                !(existing().status in ['Concluído', 'Estornado', 'Cancelado'])
+                && incoming().status != 'Estornado'
+              )
+            )
+          )
+          || (
+            isEmpresaFuncionario(existing().empresaId)
+            && !(existing().status in ['Concluído', 'Estornado', 'Cancelado'])
+            && incoming().plate == existing().plate
+            && incoming().vehicleId == existing().vehicleId
+            && incoming().customerId == existing().customerId
+            && (
+              (
+                incoming().status in ['Aguardando', 'Lavando', 'Pronto']
+                && incoming().price >= existing().price
+              )
+              || (
+                incoming().status == 'Cancelado'
+                && incoming().price == existing().price
+              )
+            )
+          )
           || (
             isEmpresaCaixa(existing().empresaId)
-            && existing().status != 'Concluído'
+            && !(existing().status in ['Concluído', 'Estornado', 'Cancelado'])
             && incoming().status == 'Concluído'
             && incoming().plate == existing().plate
             && incoming().vehicleId == existing().vehicleId
             && incoming().customerId == existing().customerId
             && incoming().serviceType == existing().serviceType
+            && (
+              incoming().price == existing().price
+              || (
+                'discountAmount' in incoming()
+                && incoming().discountAmount > 0
+                && incoming().price >= 0
+                && incoming().price <= existing().price
+                && 'discountAuthorizedBy' in incoming()
+                && isNonEmptyStr(incoming().discountAuthorizedBy, 120)
+              )
+            )
           )
         );
       allow delete: if isValidId(orderId) && isEmpresaAdmin(existing().empresaId);
@@ -513,10 +664,11 @@ service cloud.firestore {
       allow list: if isEmpresaAdmin(resource.data.empresaId) || isEmpresaCaixa(resource.data.empresaId);
       allow create: if isValidId(trxId)
         && isValidFinanceiroMovimentacao(incoming())
+        && incoming().id == trxId
         && (
           isEmpresaAdmin(incoming().empresaId)
           || (
-            (isEmpresaFuncionario(incoming().empresaId) || isEmpresaCaixa(incoming().empresaId))
+            isEmpresaCaixa(incoming().empresaId)
             && isLancamentoDeAtendimentoValido(incoming())
           )
         );
@@ -533,6 +685,7 @@ service cloud.firestore {
       allow list: if isEmpresaAdmin(resource.data.empresaId);
       allow create: if isValidId(itemId)
         && isValidEstoqueItem(incoming())
+        && incoming().id == itemId
         && isEmpresaAdmin(incoming().empresaId);
       allow update: if isValidId(itemId)
         && isValidEstoqueItem(incoming())
@@ -552,6 +705,7 @@ service cloud.firestore {
         || (isEmpresaFuncionario(resource.data.empresaId) && resource.data.recipientId == request.auth.uid);
       allow create: if isValidId(msgId)
         && isValidMensagemAlerta(incoming())
+        && incoming().id == msgId
         && isEmpresaAdmin(incoming().empresaId);
       allow update: if isValidId(msgId)
         && isValidMensagemAlerta(incoming())
@@ -569,28 +723,43 @@ service cloud.firestore {
       allow delete: if isValidId(msgId) && isEmpresaAdmin(existing().empresaId);
     }
 
-    // Configurações globais da plataforma SaaS (Aviso Global aos assinantes)
+    // Configurações globais da plataforma SaaS (Aviso Global aos assinantes e Perfil Operadora exclusivo Super Admin)
     match /plataforma_config/{configId} {
       allow get: if isValidId(configId) && (
         isSuperAdmin()
         || (
           configId == 'aviso_global'
           && isActiveUsuario()
+          && !mustChangePasswordActive()
           && currentUsuario().perfil in ['admin', 'caixa', 'funcionario']
           && isEmpresaAtiva(currentUsuario().empresaId)
         )
       );
       allow list: if isSuperAdmin();
-      allow create: if isValidId(configId)
-        && configId == 'aviso_global'
-        && isSuperAdmin()
-        && isValidPlataformaConfig(incoming())
-        && incoming().id == configId;
-      allow update: if isValidId(configId)
-        && configId == 'aviso_global'
-        && isSuperAdmin()
-        && isValidPlataformaConfig(incoming())
-        && incoming().id == existing().id;
+      allow create: if isValidId(configId) && isSuperAdmin() && (
+        (
+          configId == 'aviso_global'
+          && isValidPlataformaConfig(incoming())
+          && incoming().id == configId
+        )
+        || (
+          configId == 'perfil_operadora'
+          && isValidPlataformaOperadora(incoming())
+          && incoming().id == configId
+        )
+      );
+      allow update: if isValidId(configId) && isSuperAdmin() && (
+        (
+          configId == 'aviso_global'
+          && isValidPlataformaConfig(incoming())
+          && incoming().id == existing().id
+        )
+        || (
+          configId == 'perfil_operadora'
+          && isValidPlataformaOperadora(incoming())
+          && incoming().id == existing().id
+        )
+      );
       allow delete: if isSuperAdmin() && isValidId(configId);
     }
   }

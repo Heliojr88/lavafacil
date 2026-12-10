@@ -23,13 +23,13 @@
     --background: oklch(0.97 0.005 260);
     --surface: oklch(1 0 0);
     --card: oklch(1 0 0);
-    --primary: oklch(0.54 0.16 230);
-    --accent: oklch(0.70 0.16 68);
-    --gradient-cta: linear-gradient(110deg, oklch(0.58 0.16 225), oklch(0.76 0.16 70));
-    --foreground: oklch(0.16 0.015 260);
-    --muted-foreground: oklch(0.45 0.02 260);
-    --border: oklch(0.14 0.01 260 / 0.12);
-    --input-bg: oklch(0.96 0.005 260);
+    --primary: oklch(0.50 0.17 230);
+    --accent: oklch(0.66 0.16 68);
+    --gradient-cta: linear-gradient(110deg, oklch(0.70 0.15 220), oklch(0.80 0.16 70));
+    --foreground: oklch(0.14 0.015 260);
+    --muted-foreground: oklch(0.39 0.02 260);
+    --border: oklch(0.14 0.01 260 / 0.18);
+    --input-bg: oklch(0.97 0.004 260);
 
     --font-display: 'Sora', system-ui, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
@@ -87,10 +87,14 @@
 }
 
 .luxury-card {
-  background-color: color-mix(in oklch, var(--card) 86%, transparent);
+  background-color: color-mix(in oklch, var(--card) 94%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--border);
+}
+
+.dark .luxury-card {
+  background-color: color-mix(in oklch, var(--card) 86%, transparent);
 }
 
 .luxury-card-hover {
@@ -143,10 +147,14 @@
 
 .btn-electric {
   background-color: var(--primary);
-  color: oklch(0.14 0.008 260);
+  color: oklch(0.99 0 0);
   font-weight: 700;
   box-shadow: 0 4px 18px -6px color-mix(in oklch, var(--primary) 40%, transparent);
   transition: filter 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
+}
+
+.dark .btn-electric {
+  color: oklch(0.14 0.008 260);
 }
 
 .btn-electric:hover:not(:disabled) {

@@ -5,9 +5,11 @@ import {
   Clock,
   CreditCard,
   Droplets,
+  RotateCcw,
   Search,
   Sparkles,
   Wallet,
+  XCircle,
 } from 'lucide-react';
 import { useLavaFacil } from '../context/LavaFacilContext';
 import {
@@ -79,17 +81,24 @@ export function CaixaView() {
     [state.orders] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  const receivedTodayTotal = useMemo(
-    () =>
-      state.transactions
-        .filter(
-          (t) =>
-            t.type === 'entrada' &&
-            isSameCalendarDay(t.date, new Date())
-        )
-        .reduce((sum, t) => sum + t.amount, 0),
-    [state.transactions]
-  );
+  const receivedTodayTotal = useMemo(() => {
+    const todayDate = new Date();
+    const entradas = state.transactions
+      .filter(
+        (t) =>
+          t.type === 'entrada' && isSameCalendarDay(t.date, todayDate)
+      )
+      .reduce((sum, t) => sum + t.amount, 0);
+    const estornos = state.transactions
+      .filter(
+        (t) =>
+          t.type === 'saida' &&
+          t.category === 'Estorno' &&
+          isSameCalendarDay(t.date, todayDate)
+      )
+      .reduce((sum, t) => sum + t.amount, 0);
+    return Math.max(0, entradas - estornos);
+  }, [state.transactions]);
 
   const baseList =
     filter === 'Pronto'
@@ -134,6 +143,20 @@ export function CaixaView() {
           classes:
             'border-accent/40 bg-accent/15 text-amber-800 dark:text-accent',
           icon: Clock,
+        };
+      case 'Estornado':
+        return {
+          label: 'Estornado',
+          classes:
+            'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300',
+          icon: RotateCcw,
+        };
+      case 'Cancelado':
+        return {
+          label: 'Cancelado',
+          classes:
+            'border-slate-500/35 bg-slate-500/12 text-slate-700 dark:text-slate-300',
+          icon: XCircle,
         };
       default:
         return {
@@ -224,7 +247,7 @@ export function CaixaView() {
           <button
             type="button"
             onClick={() => setFilter('Pronto')}
-            className={`min-h-[42px] whitespace-nowrap rounded-lg px-2 text-xs font-bold transition-colors sm:text-sm ${
+            className={`min-h-[44px] whitespace-nowrap rounded-lg px-2 text-xs font-bold transition-colors sm:text-sm ${
               filter === 'Pronto'
                 ? 'bg-emerald-500 text-slate-950'
                 : 'text-muted-foreground hover:bg-surface hover:text-foreground'
@@ -235,7 +258,7 @@ export function CaixaView() {
           <button
             type="button"
             onClick={() => setFilter('EmAtendimento')}
-            className={`min-h-[42px] whitespace-nowrap rounded-lg px-2 text-xs font-bold transition-colors sm:text-sm ${
+            className={`min-h-[44px] whitespace-nowrap rounded-lg px-2 text-xs font-bold transition-colors sm:text-sm ${
               filter === 'EmAtendimento'
                 ? 'bg-primary text-white dark:text-slate-950'
                 : 'text-muted-foreground hover:bg-surface hover:text-foreground'
@@ -246,7 +269,7 @@ export function CaixaView() {
           <button
             type="button"
             onClick={() => setFilter('ConcluidoHoje')}
-            className={`min-h-[42px] whitespace-nowrap rounded-lg px-2 text-xs font-bold transition-colors sm:text-sm ${
+            className={`min-h-[44px] whitespace-nowrap rounded-lg px-2 text-xs font-bold transition-colors sm:text-sm ${
               filter === 'ConcluidoHoje'
                 ? 'bg-foreground text-background'
                 : 'text-muted-foreground hover:bg-surface hover:text-foreground'
@@ -292,6 +315,7 @@ export function CaixaView() {
             const badge = statusBadge(order.status);
             const BadgeIcon = badge.icon;
             const isCompleted = order.status === 'Concluído';
+            const isRefunded = order.status === 'Estornado';
             const timeRef = isCompleted
               ? order.completedAt || order.createdAt
               : order.createdAt;
@@ -341,6 +365,8 @@ export function CaixaView() {
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {isCompleted
                         ? `Recebido via ${order.paymentMethod || 'Caixa'} às ${timeLabel}`
+                        : isRefunded
+                        ? 'Atendimento estornado pelo administrador'
                         : `Entrada no pátio às ${timeLabel}`}
                     </p>
                     {order.notes && (
@@ -351,7 +377,7 @@ export function CaixaView() {
                   </div>
                 </div>
 
-                {!isCompleted ? (
+                {!isCompleted && !isRefunded ? (
                   <button
                     type="button"
                     onClick={() => setOrderToComplete(order)}
@@ -360,6 +386,11 @@ export function CaixaView() {
                     <CreditCard className="h-4.5 w-4.5" />
                     <span>Autorizar / Receber Pagamento</span>
                   </button>
+                ) : isRefunded ? (
+                  <div className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/12 px-3 text-xs font-bold text-rose-700 dark:text-rose-300">
+                    <RotateCcw className="h-4 w-4" />
+                    <span>Estornado</span>
+                  </div>
                 ) : (
                   <div className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                     <CheckCircle2 className="h-4 w-4" />

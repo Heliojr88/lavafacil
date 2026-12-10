@@ -5,6 +5,7 @@ import {
   Car,
   Lock,
   Plus,
+  RotateCcw,
   Wallet,
 } from 'lucide-react';
 import { useLavaFacil } from '../context/LavaFacilContext';
@@ -12,10 +13,12 @@ import { formatCurrencyBRL, formatPercentBR } from '../data/fipeCatalog';
 import {
   PaymentMethod,
   TransactionCategory,
+  WashOrder,
 } from '../types/lavafacil';
 import { BottomSheet } from './BottomSheet';
 import { FinanceiroCompletoView } from './FinanceiroCompletoView';
 import { ProUpgradeGate } from './ProUpgradeGate';
+import { RefundOrderSheet } from './RefundOrderSheet';
 import { RelatoriosView } from './RelatoriosView';
 
 type FinanceSubTab = 'simples' | 'completo' | 'relatorios';
@@ -49,6 +52,7 @@ export function FinanceiroView() {
   const [subTab, setSubTab] = useState<FinanceSubTab>('simples');
   const [period, setPeriod] = useState<'hoje' | 'semana' | 'mes'>('hoje');
   const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
+  const [orderToRefund, setOrderToRefund] = useState<WashOrder | null>(null);
 
   // Expense form
   const [category, setCategory] = useState<TransactionCategory>('Produtos');
@@ -61,15 +65,21 @@ export function FinanceiroView() {
       .filter(
         (t) =>
           isWithinPeriod(t.date, period) &&
-          (!isCaixa || t.type === 'entrada')
+          (!isCaixa || t.type === 'entrada' || t.category === 'Estorno')
       )
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [state.transactions, period, isCaixa]);
 
   const summary = useMemo(() => {
-    const entrou = periodTransactions
+    const entrouBruto = periodTransactions
       .filter((t) => t.type === 'entrada')
       .reduce((sum, t) => sum + t.amount, 0);
+
+    const estornos = periodTransactions
+      .filter((t) => t.type === 'saida' && t.category === 'Estorno')
+      .reduce((sum, t) => sum + t.amount, 0);
+
+    const entrou = isCaixa ? Math.max(0, entrouBruto - estornos) : entrouBruto;
 
     const saiu = isCaixa
       ? 0
@@ -350,6 +360,7 @@ export function FinanceiroView() {
           <div className="luxury-card divide-y divide-border rounded-2xl">
             {periodTransactions.map((trx) => {
               const isIncome = trx.type === 'entrada';
+              const isEstorno = trx.category === 'Estorno';
               const dt = new Date(trx.date);
               const dateLabel = dt.toLocaleDateString('pt-BR', {
                 day: '2-digit',
@@ -361,21 +372,44 @@ export function FinanceiroView() {
               });
               const netValue = trx.netAmount ?? trx.amount;
               const hasFee = isIncome && (trx.feeAmount ?? 0) > 0 && (trx.grossAmount ?? 0) > 0;
+              const relatedOrder = trx.orderId
+                ? state.orders.find((o) => o.id === trx.orderId)
+                : undefined;
+              const isOrderRefunded = relatedOrder?.status === 'Estornado';
+              const canRefund =
+                isAdmin &&
+                isIncome &&
+                trx.category === 'Lavagem' &&
+                relatedOrder?.status === 'Concluído';
+
               return (
                 <div
                   key={trx.id}
-                  className="flex items-center justify-between gap-3 px-4 py-3.5"
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
                 >
-                  <div className="flex min-w-0 items-start gap-3">
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
                     {isIncome ? (
                       <ArrowUpCircle className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     ) : (
                       <ArrowDownCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
                     )}
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-foreground">
-                        {trx.description}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {trx.description}
+                        </p>
+                        {isIncome && isOrderRefunded && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                            <RotateCcw className="h-2.5 w-2.5" />
+                            Estornado
+                          </span>
+                        )}
+                        {isEstorno && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                            Estorno
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-muted-foreground">
                         {dateLabel} às {timeLabel} · {trx.category} · {trx.paymentMethod}
                       </p>
@@ -390,6 +424,11 @@ export function FinanceiroView() {
                             {formatCurrencyBRL(trx.grossAmount!)}
                           </span>{' '}
                           - Taxa {formatPercentBR(trx.feePercent ?? 0)}
+                        </p>
+                      )}
+                      {isEstorno && trx.refundedByName && (
+                        <p className="mt-0.5 text-[11px] text-rose-700/90 dark:text-rose-300/90">
+                          Estornado por: {trx.refundedByName.split(' ')[0]}
                         </p>
                       )}
                       {isIncome && (trx.createdByName || trx.completedByName) && (
@@ -412,15 +451,30 @@ export function FinanceiroView() {
                       )}
                     </div>
                   </div>
-                  <span
-                    className={`font-kpi shrink-0 text-sm font-bold ${
-                      isIncome
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-rose-600 dark:text-rose-400'
-                    }`}
-                  >
-                    {isIncome ? '+' : '-'} {formatCurrencyBRL(netValue)}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span
+                      className={`font-kpi text-sm font-bold ${
+                        isIncome
+                          ? isOrderRefunded
+                            ? 'text-muted-foreground line-through'
+                            : 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {isIncome ? '+' : '-'} {formatCurrencyBRL(netValue)}
+                    </span>
+                    {canRefund && relatedOrder && (
+                      <button
+                        type="button"
+                        onClick={() => setOrderToRefund(relatedOrder)}
+                        aria-label={`Estornar ${trx.description}`}
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-500/20 dark:text-rose-300"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>Estornar</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -541,6 +595,11 @@ export function FinanceiroView() {
       )}
         </>
       )}
+
+      <RefundOrderSheet
+        order={orderToRefund}
+        onClose={() => setOrderToRefund(null)}
+      />
     </div>
   );
 }

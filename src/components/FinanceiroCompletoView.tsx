@@ -9,6 +9,7 @@ import {
   Package,
   Percent,
   QrCode,
+  RotateCcw,
   TrendingUp,
   Users,
   Wallet,
@@ -134,6 +135,14 @@ export function FinanceiroCompletoView() {
           isWithinCompletePeriod(o.completedAt || o.createdAt, period)
       ),
     [state.orders, period]
+  );
+
+  const refundedOrderIds = useMemo(
+    () =>
+      new Set(
+        state.orders.filter((o) => o.status === 'Estornado').map((o) => o.id)
+      ),
+    [state.orders]
   );
 
   const periodIncomes = useMemo(
@@ -305,6 +314,7 @@ export function FinanceiroCompletoView() {
 
     for (const trx of state.transactions) {
       if (trx.type !== 'entrada') continue;
+      if (trx.orderId && refundedOrderIds.has(trx.orderId)) continue;
       const dt = new Date(trx.date);
       const startYear = dt.getFullYear();
       const startMonth = dt.getMonth();
@@ -377,7 +387,7 @@ export function FinanceiroCompletoView() {
       .reduce((s, m) => s + m.parcelasCartao, 0);
 
     return { months, maxTotal, totalFutureCard };
-  }, [state.transactions]);
+  }, [state.transactions, refundedOrderIds]);
 
   const periodOptions: Array<{ id: FinancePeriod; label: string }> = [
     { id: 'hoje', label: 'Hoje' },
@@ -788,6 +798,9 @@ export function FinanceiroCompletoView() {
               const grossVal = trx.grossAmount ?? trx.amount;
               const feeVal = trx.feeAmount ?? 0;
               const feePct = trx.feePercent ?? 0;
+              const isRefunded = Boolean(
+                trx.orderId && refundedOrderIds.has(trx.orderId)
+              );
 
               return (
                 <div
@@ -797,9 +810,17 @@ export function FinanceiroCompletoView() {
                   <div className="flex min-w-0 items-start gap-2.5">
                     <ArrowUpCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-foreground">
-                        {trx.description}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {trx.description}
+                        </p>
+                        {isRefunded && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                            <RotateCcw className="h-2.5 w-2.5" />
+                            Estornado
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-muted-foreground">
                         {dateLabel} · {trx.paymentMethod}
                       </p>
@@ -814,7 +835,13 @@ export function FinanceiroCompletoView() {
                       </p>
                     </div>
                   </div>
-                  <span className="font-kpi shrink-0 text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                  <span
+                    className={`font-kpi shrink-0 text-sm font-bold ${
+                      isRefunded
+                        ? 'text-muted-foreground line-through'
+                        : 'text-emerald-700 dark:text-emerald-400'
+                    }`}
+                  >
                     + {formatCurrencyBRL(netVal)}
                   </span>
                 </div>

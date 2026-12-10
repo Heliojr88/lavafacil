@@ -69,3 +69,51 @@ cd lavafacil
 
 # Instale as dependências
 npm install
+```
+
+### 3. Configuração do Firebase e Variáveis de Ambiente
+O aplicativo lê automaticamente o arquivo `firebase-applet-config.json` na raiz ou variáveis `VITE_FIREBASE_*` definidas em `.env` (use `.env.example` como referência):
+
+```env
+VITE_FIREBASE_API_KEY="sua-api-key"
+VITE_FIREBASE_AUTH_DOMAIN="seu-projeto.firebaseapp.com"
+VITE_FIREBASE_PROJECT_ID="seu-projeto"
+VITE_FIREBASE_STORAGE_BUCKET="seu-projeto.firebasestorage.app"
+VITE_FIREBASE_MESSAGING_SENDER_ID="seu-sender-id"
+VITE_FIREBASE_APP_ID="seu-app-id"
+VITE_FIREBASE_FIRESTORE_DATABASE_ID="seu-database-id"
+```
+
+No Console do Firebase:
+1. Ative o provedor **E-mail/Senha** em **Authentication > Sign-in method**.
+2. Publique as regras de segurança definidas em `firestore.rules`.
+
+### 4. Comandos Disponíveis
+```bash
+# Ambiente de desenvolvimento (porta 3000)
+npm run dev
+
+# Verificação de tipos TypeScript
+npm run lint
+
+# Build de produção
+npm run build
+```
+
+---
+
+## 🔒 Segurança e Isolamento no Servidor (`firestore.rules`)
+
+- **Isolamento Multi-Tenant (`empresaId`):** Todas as coleções operacionais (`empresa_config`, `usuarios`, `clientes_veiculos`, `atendimentos`, `financeiro_movimentacoes`, `estoque` e `mensagens_alertas`) validam no servidor que o usuário pertence àquela empresa e bloqueiam trocas de `empresaId` ou leituras cruzadas.
+- **Vencimento e Bloqueio Real no Servidor (`dueAt`):** Além do bloqueio visual no app (`EmpresaLockScreen`), as regras exigem `status == 'ativo'`, `ativo == true` e `request.time <= dueAt` (`Timestamp` salvo para `23:59:59` do dia de vencimento). Apenas o `super_admin` pode alterar `dueAt`, planos e renovações na coleção `empresas`.
+- **Concorrência Segura:** Avanços de status, pagamentos no caixa e estornos utilizam transações atômicas (`runTransaction`) com controle de versão.
+
+---
+
+## ✅ Checklist Rápido Antes do 1º Cliente Piloto
+
+1. **Isolamento entre empresas (`empresaId`):** Cadastre uma placa exclusiva na Empresa A, entre em outra empresa (ou aba anônima) e confirme que placa, financeiro e cabeçalho/CNPJ do PDF não se misturam.
+2. **Caixa, Desconto e Cartão:** Logado como `caixa`, teste aplicar um desconto (confirmando a solicitação de login/senha do Administrador sem encerrar a sessão do Caixa) e conclua um pagamento no Cartão verificando a taxa como acréscimo.
+3. **Estorno exclusivo do Admin:** Logado como `admin`, estorne uma lavagem concluída informando o motivo e confirme o lançamento de saída no financeiro e o cancelamento da comissão vinculada.
+4. **Bloqueio e Renovação (+30 dias):** Pelo Super Admin, ajuste o vencimento de uma loja de teste para ontem, confirme o bloqueio ativo para o dono e clique em **Confirmar Pagamento (+30d)** para validar a liberação imediata.
+

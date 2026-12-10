@@ -10,7 +10,13 @@ import {
   Sun,
 } from 'lucide-react';
 import { useLavaFacil } from '../context/LavaFacilContext';
-import { getEmpresaPlanFullLabel } from '../utils/plans';
+import { getEmpresaPlanFullLabel, isEmpresaExpired } from '../utils/plans';
+
+function formatDueDateBR(ymd?: string): string {
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd.trim())) return '';
+  const [y, m, d] = ymd.trim().split('-');
+  return `${d}/${m}/${y}`;
+}
 
 export function EmpresaLockScreen() {
   const {
@@ -23,6 +29,14 @@ export function EmpresaLockScreen() {
   } = useLavaFacil();
 
   const isPending = activeEmpresa?.status === 'aguardando_aprovacao';
+  const isExpired =
+    !isPending &&
+    activeEmpresa?.status === 'ativo' &&
+    Boolean(activeEmpresa?.ativo) &&
+    isEmpresaExpired(activeEmpresa);
+  const rawDueDate =
+    activeEmpresa?.assinaturaProximoVencimento || activeEmpresa?.dueDate;
+  const dueDateLabel = formatDueDateBR(rawDueDate);
   const supportPhoneDigits = '5511999990000';
   const supportMsg = encodeURIComponent(
     `Olá! Preciso de suporte sobre o acesso do lava-jato "${activeEmpresa?.nomeFantasia || ''}" no LavaFácil.`
@@ -45,7 +59,7 @@ export function EmpresaLockScreen() {
             type="button"
             onClick={toggleTheme}
             aria-label={theme === 'light' ? 'Mudar para modo escuro' : 'Mudar para modo claro'}
-            className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-border bg-surface/70 text-foreground transition-colors hover:border-primary/40 hover:bg-surface"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border bg-surface/70 text-foreground transition-colors hover:border-primary/40 hover:bg-surface"
           >
             {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4 text-accent" />}
           </button>
@@ -77,9 +91,25 @@ export function EmpresaLockScreen() {
                 </p>
               </div>
             </div>
+          ) : isExpired ? (
+            <div className="space-y-4 text-center">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-accent">
+                <Clock className="h-7 w-7" />
+              </div>
+
+              <div className="space-y-2">
+                <h1 className="font-display text-xl font-extrabold text-foreground">
+                  Mensalidade vencida — acesso suspenso
+                </h1>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  O plano do seu lava-jato venceu
+                  {dueDateLabel ? ` em ${dueDateLabel}` : ''}. Fale com o suporte para confirmar a renovação e liberar o sistema imediatamente.
+                </p>
+              </div>
+            </div>
           ) : (
             <div className="space-y-4 text-center">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-rose-500/40 bg-rose-500/15 text-rose-400">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-rose-500/40 bg-rose-500/15 text-rose-500 dark:text-rose-400">
                 <ShieldAlert className="h-7 w-7" />
               </div>
 
@@ -104,10 +134,24 @@ export function EmpresaLockScreen() {
               </div>
               <div className="flex items-center justify-between gap-3 py-2.5">
                 <span className="text-muted-foreground">Plano</span>
-                <span className="font-semibold text-primary">
+                <span className="font-semibold text-sky-700 dark:text-primary">
                   {getEmpresaPlanFullLabel(activeEmpresa.plano)}
                 </span>
               </div>
+              {dueDateLabel && (
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="text-muted-foreground">Vencimento</span>
+                  <span
+                    className={`font-kpi font-bold ${
+                      isExpired
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-foreground'
+                    }`}
+                  >
+                    {dueDateLabel}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3 py-2.5">
                 <span className="text-muted-foreground">Usuário</span>
                 <span className="font-semibold text-foreground">

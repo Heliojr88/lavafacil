@@ -3,6 +3,7 @@ import {
   AssinaturaMetodo,
   AssinaturaStatusPagamento,
   EmpresaPlan,
+  EmpresaRecord,
 } from '../types/lavafacil';
 
 export interface PlanDefinition {
@@ -129,6 +130,68 @@ export function normalizeEmpresaPlan(raw?: string | null): EmpresaPlan {
 
 export function isProPlan(raw?: string | null): boolean {
   return normalizeEmpresaPlan(raw) === 'gestao_total';
+}
+
+export function computeDueAtIsoFromYmd(ymd?: string | null): string | undefined {
+  const clean = (ymd || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return undefined;
+  const [y, m, d] = clean.split('-').map(Number);
+  const endOfDay = new Date(y, m - 1, d, 23, 59, 59, 999);
+  if (Number.isNaN(endOfDay.getTime())) return undefined;
+  return endOfDay.toISOString();
+}
+
+export function computeRenewedDueDateYmd(
+  currentDueYmd?: string | null,
+  daysToAdd = 30
+): string {
+  const now = new Date();
+  const todayMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate()
+  );
+  let baseDate = new Date(todayMidnight.getTime());
+
+  const clean = (currentDueYmd || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+    const [y, m, d] = clean.split('-').map(Number);
+    const parsed = new Date(y, m - 1, d);
+    if (!Number.isNaN(parsed.getTime()) && parsed >= todayMidnight) {
+      baseDate = parsed;
+    }
+  }
+
+  baseDate.setDate(baseDate.getDate() + daysToAdd);
+  const yyyy = baseDate.getFullYear();
+  const mm = String(baseDate.getMonth() + 1).padStart(2, '0');
+  const dd = String(baseDate.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function isEmpresaExpired(empresa?: EmpresaRecord | null): boolean {
+  if (!empresa) return false;
+  if (empresa.assinaturaStatusPagamento === 'isento') return false;
+  const dueStr = (
+    empresa.assinaturaProximoVencimento ||
+    empresa.dueDate ||
+    ''
+  ).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dueStr)) {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const todayStr = `${yyyy}-${mm}-${dd}`;
+    return dueStr < todayStr;
+  }
+  if (empresa.dueAt) {
+    const dueAtMs = new Date(empresa.dueAt).getTime();
+    if (!Number.isNaN(dueAtMs)) {
+      return Date.now() > dueAtMs;
+    }
+  }
+  return false;
 }
 
 export function getEmpresaPlanTitle(raw?: string | null): string {
