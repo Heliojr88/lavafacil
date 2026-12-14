@@ -96,6 +96,24 @@ export interface EmpresaRecord {
   historicoAssinatura?: AssinaturaHistoricoItem[];
 }
 
+export type WhatsAppLeadStatus = 'aguardando' | 'em_andamento' | 'convertido';
+
+export interface WhatsAppLeadRecord {
+  id: string;
+  nomeLavaJato: string;
+  cnpj: string | null;
+  whatsapp: string;
+  email: string;
+  plano: EmpresaPlan;
+  aceitouTermosPrivacidade: boolean;
+  dataAceite: string;
+  origem: 'whatsapp_landing';
+  statusLead: WhatsAppLeadStatus;
+  criadoEm: string;
+  atualizadoEm?: string;
+  empresaConvertidaId?: string;
+}
+
 export type WashStatus =
   | 'Aguardando'
   | 'Lavando'

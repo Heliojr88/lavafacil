@@ -18,12 +18,19 @@ export const OPERATOR_LEGAL_INFO = {
   responsavelEmail: 'hjdf1988@gmail.com',
   responsavelTelefoneDisplay: '(61) 99116-9226',
   supportWhatsappDigits: '5561991169226',
+  commercialWhatsappDigits: '5561991173156',
   foroComarca: 'Brasília/DF',
   lastUpdatedLabel: '10 de dezembro de 2026',
 } as const;
 
 export function buildSupportWhatsAppUrl(message: string): string {
   return `https://wa.me/${OPERATOR_LEGAL_INFO.supportWhatsappDigits}?text=${encodeURIComponent(
+    message
+  )}`;
+}
+
+export function buildCommercialWhatsAppUrl(message: string): string {
+  return `https://wa.me/${OPERATOR_LEGAL_INFO.commercialWhatsappDigits}?text=${encodeURIComponent(
     message
   )}`;
 }

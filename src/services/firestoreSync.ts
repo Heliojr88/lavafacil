@@ -44,6 +44,8 @@ import {
   UserRole,
   Vehicle,
   WashOrder,
+  WhatsAppLeadRecord,
+  WhatsAppLeadStatus,
 } from '../types/lavafacil';
 import {
   auth,
@@ -88,6 +90,7 @@ export const COL_FINANCEIRO = 'financeiro_movimentacoes';
 export const COL_ESTOQUE = 'estoque';
 export const COL_MENSAGENS = 'mensagens_alertas';
 export const COL_PLATAFORMA_CONFIG = 'plataforma_config';
+export const COL_LEADS_WHATSAPP = 'leads_whatsapp';
 export const DOC_AVISO_GLOBAL = 'aviso_global';
 export const DOC_PERFIL_OPERADORA = 'perfil_operadora';
 
@@ -2408,6 +2411,143 @@ export async function cleanupTestEmpresasAndUsersInFirestore(params: {
   }
 
   return result;
+}
+
+export function leadWhatsappToDoc(lead: WhatsAppLeadRecord) {
+  const cleanCnpj = lead.cnpj ? lead.cnpj.trim().slice(0, 32) : '';
+  return cleanFirestorePayload({
+    id: lead.id,
+    nomeLavaJato: lead.nomeLavaJato.trim().slice(0, 140),
+    cnpj: cleanCnpj ? cleanCnpj : null,
+    whatsapp: lead.whatsapp.trim().slice(0, 40),
+    email: lead.email.trim().slice(0, 140),
+    plano: normalizeEmpresaPlan(lead.plano),
+    aceitouTermosPrivacidade: true,
+    dataAceite: lead.dataAceite,
+    origem: 'whatsapp_landing',
+    statusLead: lead.statusLead,
+    criadoEm: lead.criadoEm,
+  });
+}
+
+export function parseLeadWhatsappSnapshot(
+  docId: string,
+  d: Record<string, unknown>
+): WhatsAppLeadRecord {
+  const rawStatus = String(d.statusLead || 'aguardando');
+  const statusLead: WhatsAppLeadStatus =
+    rawStatus === 'em_andamento' || rawStatus === 'convertido'
+      ? rawStatus
+      : 'aguardando';
+
+  return {
+    id: String(d.id || docId),
+    nomeLavaJato: String(d.nomeLavaJato || ''),
+    cnpj: typeof d.cnpj === 'string' && d.cnpj.trim() ? d.cnpj.trim() : null,
+    whatsapp: String(d.whatsapp || ''),
+    email: String(d.email || ''),
+    plano: normalizeEmpresaPlan(typeof d.plano === 'string' ? d.plano : undefined),
+    aceitouTermosPrivacidade: Boolean(d.aceitouTermosPrivacidade),
+    dataAceite: String(d.dataAceite || d.criadoEm || new Date().toISOString()),
+    origem: 'whatsapp_landing',
+    statusLead,
+    criadoEm: String(d.criadoEm || new Date().toISOString()),
+    atualizadoEm: d.atualizadoEm ? String(d.atualizadoEm) : undefined,
+    empresaConvertidaId: d.empresaConvertidaId
+      ? String(d.empresaConvertidaId)
+      : undefined,
+  };
+}
+
+export async function createWhatsAppLeadInFirestore(
+  lead: WhatsAppLeadRecord
+): Promise<void> {
+  if (!db) return;
+  try {
+    await setDoc(doc(db, COL_LEADS_WHATSAPP, lead.id), leadWhatsappToDoc(lead));
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.CREATE,
+      `${COL_LEADS_WHATSAPP}/${lead.id}`
+    );
+  }
+}
+
+export function subscribeToWhatsAppLeadsForSuperAdmin(callbacks: {
+  onLeads: (list: WhatsAppLeadRecord[]) => void;
+  onSyncStatus?: (connected: boolean) => void;
+}): () => void {
+  if (!db) return () => {};
+  return onSnapshot(
+    query(collection(db, COL_LEADS_WHATSAPP), limit(100)),
+    (snap) => {
+      const list: WhatsAppLeadRecord[] = [];
+      snap.forEach((docSnap) => {
+        list.push(
+          parseLeadWhatsappSnapshot(
+            docSnap.id,
+            docSnap.data() as Record<string, unknown>
+          )
+        );
+      });
+      list.sort(
+        (a, b) =>
+          new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+      );
+      callbacks.onLeads(list);
+      callbacks.onSyncStatus?.(true);
+    },
+    (error) => {
+      const msg = error instanceof Error ? error.message.toLowerCase() : '';
+      if (msg.includes('permission') || msg.includes('insufficient')) {
+        handleFirestoreError(error, OperationType.LIST, COL_LEADS_WHATSAPP);
+      }
+      callbacks.onSyncStatus?.(false);
+    }
+  );
+}
+
+export async function updateWhatsAppLeadStatusInFirestore(
+  leadId: string,
+  params: {
+    statusLead: WhatsAppLeadStatus;
+    atualizadoEm: string;
+    empresaConvertidaId?: string;
+  }
+): Promise<void> {
+  if (!db || !leadId) return;
+  try {
+    await updateDoc(
+      doc(db, COL_LEADS_WHATSAPP, leadId),
+      cleanFirestorePayload({
+        statusLead: params.statusLead,
+        atualizadoEm: params.atualizadoEm,
+        empresaConvertidaId: params.empresaConvertidaId || undefined,
+      })
+    );
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.UPDATE,
+      `${COL_LEADS_WHATSAPP}/${leadId}`
+    );
+  }
+}
+
+export async function deleteWhatsAppLeadFromFirestore(
+  leadId: string
+): Promise<void> {
+  if (!db || !leadId) return;
+  try {
+    await deleteDoc(doc(db, COL_LEADS_WHATSAPP, leadId));
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.DELETE,
+      `${COL_LEADS_WHATSAPP}/${leadId}`
+    );
+  }
 }
 
 export async function sendOwnerPasswordResetEmail(

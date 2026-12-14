@@ -18,6 +18,7 @@ export const THEME_KEY = 'lavafacil_theme_v2';
 export const PLATFORM_ANNOUNCEMENT_KEY = 'lavafacil_platform_announcement_v1';
 export const SUPER_ADMIN_COMPANY_STORAGE_KEY = 'lavafacil_super_company_v1';
 export const LOCAL_SUPER_ADMIN_AUTH_KEY = 'lavafacil_super_admin_auth_v1';
+export const WHATSAPP_LEADS_STORAGE_KEY = 'lavafacil_whatsapp_leads_v1';
 
 export const DEMO_EMPRESA_IDS = [
   SEED_EMPRESA_A_ID,
@@ -146,7 +147,8 @@ export function purgeCloudTenantStorage(options?: {
             key === LEGACY_SESSION_KEY ||
             key === PLATFORM_ANNOUNCEMENT_KEY ||
             key === SUPER_ADMIN_COMPANY_STORAGE_KEY ||
-            key === LOCAL_SUPER_ADMIN_AUTH_KEY)
+            key === LOCAL_SUPER_ADMIN_AUTH_KEY ||
+            key === WHATSAPP_LEADS_STORAGE_KEY)
         ) {
           keysToRemove.push(key);
         }

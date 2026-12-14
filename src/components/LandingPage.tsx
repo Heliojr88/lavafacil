@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -12,8 +12,6 @@ import {
   CreditCard,
   Crown,
   Droplets,
-  Eye,
-  EyeOff,
   FileText,
   Lock,
   Mail,
@@ -24,22 +22,21 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
-  User,
   UserCheck,
   Wallet,
   Wrench,
   X,
 } from 'lucide-react';
+import { formatCnpjMask, formatPhoneMask } from '../data/fipeCatalog';
+import {
+  OPERATOR_LEGAL_INFO,
+  buildCommercialWhatsAppUrl,
+  buildSupportWhatsAppUrl,
+} from '../data/legalInfo';
 import { useLavaFacil } from '../context/LavaFacilContext';
-import { formatPhoneMask } from '../data/fipeCatalog';
-import { OPERATOR_LEGAL_INFO, buildSupportWhatsAppUrl } from '../data/legalInfo';
 import { EmpresaPlan } from '../types/lavafacil';
-import { normalizeUsername } from '../utils/auth';
 import { APP_ROUTES } from '../utils/routes';
 import { BottomSheet } from './BottomSheet';
-
-// Insira aqui o link de checkout externo futuro (ex.: Asaas / Mercado Pago / Stripe) quando estiver pronto
-const LINK_CHECKOUT_FUTURO = '';
 
 interface LandingPageProps {
   onGoToLogin: () => void;
@@ -271,28 +268,25 @@ function formatBrl(val: number): string {
 }
 
 export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
-  const { registerEmpresa } = useLavaFacil();
+  const { createWhatsAppLead } = useLavaFacil();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Modal de cadastro real na Landing Page
+  // Modal de solicitação comercial via WhatsApp na Landing Page
   const [signupModalOpen, setSignupModalOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] =
     useState<EmpresaPlan>('patio_organizado');
-  const [leadName, setLeadName] = useState('');
   const [leadShopName, setLeadShopName] = useState('');
   const [leadCnpj, setLeadCnpj] = useState('');
   const [leadWhatsapp, setLeadWhatsapp] = useState('');
   const [leadEmail, setLeadEmail] = useState('');
-  const [leadUsername, setLeadUsername] = useState('');
-  const [leadPassword, setLeadPassword] = useState('');
-  const [showLeadPassword, setShowLeadPassword] = useState(false);
   const [acceptedLegal, setAcceptedLegal] = useState(false);
-  const [isRegistering, setIsRegistering] = useState(false);
   const [leadError, setLeadError] = useState('');
   const [preSignupNotice, setPreSignupNotice] = useState<{
     shopName: string;
     planTitle: string;
   } | null>(null);
+  const whatsappAnchorRef = useRef<HTMLAnchorElement | null>(null);
+  const leadSendingRef = useRef(false);
 
   // Interatividade do Mockup Hero
   const [selectedHeroVehicleId, setSelectedHeroVehicleId] =
@@ -337,98 +331,117 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
     if (plan) {
       setSelectedPlan(plan);
     }
+    leadSendingRef.current = false;
     setLeadError('');
     setMobileMenuOpen(false);
     setSignupModalOpen(true);
   };
 
-  const handlePreSignupSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isRegistering) return;
-    setLeadError('');
-
-    const cleanName = leadName.trim();
+  const commercialWhatsappUrl = useMemo(() => {
     const cleanShop = leadShopName.trim();
     const cleanCnpj = leadCnpj.trim();
+    const cleanWhatsapp = leadWhatsapp.trim();
+    const cleanEmail = leadEmail.trim();
+    const planLabel =
+      selectedPlan === 'gestao_total'
+        ? 'Gestão Total Pro (R$ 79,90/mês)'
+        : 'Pátio Organizado (R$ 49,90/mês)';
+    const cnpjLine = cleanCnpj ? `\n• *CNPJ:* ${cleanCnpj}` : '';
+    const message =
+      `Olá! Gostaria de contratar o *LavaFácil* para o meu lava-jato.\n\n` +
+      `• *Plano escolhido:* ${planLabel}\n` +
+      `• *Nome do lava-jato:* ${cleanShop}` +
+      `${cnpjLine}\n` +
+      `• *WhatsApp de contato:* ${cleanWhatsapp}\n` +
+      `• *E-mail:* ${cleanEmail}\n\n` +
+      `✅ Confirmo o aceite dos *Termos de Uso* e da *Política de Privacidade (LGPD)*.`;
+
+    return buildCommercialWhatsAppUrl(message);
+  }, [leadShopName, leadCnpj, leadWhatsapp, leadEmail, selectedPlan]);
+
+  const validateLeadRequest = (): string | null => {
+    const cleanShop = leadShopName.trim();
     const whatsappDigits = leadWhatsapp.replace(/\D/g, '');
     const cleanEmail = leadEmail.trim();
-    const cleanUser = normalizeUsername(leadUsername);
 
-    if (cleanName.length < 2) {
-      setLeadError('Informe o seu nome completo.');
-      return;
-    }
     if (cleanShop.length < 2) {
-      setLeadError('Informe o nome do seu lava-jato.');
-      return;
+      return 'Informe o nome do seu lava-jato.';
     }
     if (whatsappDigits.length < 10 || whatsappDigits.length > 11) {
-      setLeadError('Informe um WhatsApp válido com DDD (10 ou 11 dígitos).');
-      return;
+      return 'Informe um WhatsApp válido com DDD (10 ou 11 dígitos).';
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setLeadError('Informe um e-mail válido.');
-      return;
-    }
-    if (cleanUser.length < 3) {
-      setLeadError('Defina um usuário de acesso com pelo menos 3 caracteres.');
-      return;
-    }
-    if (leadPassword.trim().length < 6) {
-      setLeadError('A senha de acesso deve ter no mínimo 6 caracteres.');
-      return;
+      return 'Informe um e-mail válido.';
     }
     if (!acceptedLegal) {
-      setLeadError(
-        'Para continuar, confirme a leitura dos Termos de Uso e da Política de Privacidade.'
-      );
+      return 'Para continuar, confirme a leitura dos Termos de Uso e da Política de Privacidade.';
+    }
+    return null;
+  };
+
+  const finalizeLeadWhatsAppSend = () => {
+    const cleanShop = leadShopName.trim();
+    const planTitle =
+      selectedPlan === 'gestao_total'
+        ? 'Gestão Total Pro'
+        : 'Pátio Organizado';
+
+    leadSendingRef.current = false;
+    setSignupModalOpen(false);
+    setPreSignupNotice({ shopName: cleanShop, planTitle });
+    setLeadShopName('');
+    setLeadCnpj('');
+    setLeadWhatsapp('');
+    setLeadEmail('');
+    setAcceptedLegal(false);
+    setLeadError('');
+  };
+
+  const handleWhatsAppAnchorClick = (
+    e: React.MouseEvent<HTMLAnchorElement>
+  ) => {
+    setLeadError('');
+    const validationError = validateLeadRequest();
+    if (validationError) {
+      e.preventDefault();
+      setLeadError(validationError);
       return;
     }
-
-    // Sem redirecionamento externo enquanto LINK_CHECKOUT_FUTURO estiver vazio
-    if (LINK_CHECKOUT_FUTURO) {
-      window.location.href = LINK_CHECKOUT_FUTURO;
+    if (leadSendingRef.current) {
+      e.preventDefault();
       return;
     }
+    leadSendingRef.current = true;
 
-    setIsRegistering(true);
-    try {
-      const result = await registerEmpresa({
-        nomeFantasia: cleanShop,
-        cnpj: cleanCnpj,
-        nomeDono: cleanName,
-        email: cleanEmail,
-        telefone: leadWhatsapp.trim(),
-        plano: selectedPlan,
-        username: cleanUser,
-        password: leadPassword,
-        assinaturaMetodo: 'pix',
-      });
-      if (!result.ok) {
-        setLeadError(
-          result.error || 'Não foi possível concluir o cadastro agora.'
-        );
-        return;
-      }
+    const cleanShop = leadShopName.trim();
+    const cleanCnpj = leadCnpj.trim();
+    const cleanWhatsapp = leadWhatsapp.trim();
+    const cleanEmail = leadEmail.trim();
+    const planToRegister = selectedPlan;
 
-      const planTitle =
-        selectedPlan === 'gestao_total'
-          ? 'Gestão Total Pro'
-          : 'Pátio Organizado';
+    // Registra o lead automaticamente sem bloquear a abertura imediata do WhatsApp
+    void createWhatsAppLead({
+      nomeLavaJato: cleanShop,
+      cnpj: cleanCnpj ? cleanCnpj : null,
+      whatsapp: cleanWhatsapp,
+      email: cleanEmail,
+      plano: planToRegister,
+    }).catch(() => {});
 
-      setSignupModalOpen(false);
-      setPreSignupNotice({ shopName: cleanShop, planTitle });
-      setLeadName('');
-      setLeadShopName('');
-      setLeadCnpj('');
-      setLeadWhatsapp('');
-      setLeadEmail('');
-      setLeadUsername('');
-      setLeadPassword('');
-      setAcceptedLegal(false);
-    } finally {
-      setIsRegistering(false);
+    window.setTimeout(() => {
+      finalizeLeadWhatsAppSend();
+    }, 0);
+  };
+
+  const handlePreSignupSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setLeadError('');
+    const validationError = validateLeadRequest();
+    if (validationError) {
+      setLeadError(validationError);
+      return;
     }
+    whatsappAnchorRef.current?.click();
   };
 
   return (
@@ -1647,7 +1660,7 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
         </div>
       </footer>
 
-      {/* AVISO LOCAL DE PRÉ-CADASTRO RECEBIDO */}
+      {/* AVISO COMPLEMENTAR DE SOLICITAÇÃO ENVIADA AO WHATSAPP */}
       {preSignupNotice && (
         <div
           role="status"
@@ -1658,25 +1671,25 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
             <div>
               <p className="font-display text-sm font-bold text-foreground">
-                Pré-cadastro registrado!
+                Solicitação encaminhada ao WhatsApp!
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Recebemos os dados de{' '}
+                Conclua o envio da mensagem de{' '}
                 <strong className="text-foreground">
                   {preSignupNotice.shopName}
                 </strong>{' '}
-                no plano{' '}
+                (plano{' '}
                 <strong className="text-accent">
                   {preSignupNotice.planTitle}
                 </strong>
-                .
+                ). Após o atendimento, nossa equipe liberará seu acesso exclusivo.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setPreSignupNotice(null)}
-            aria-label="Fechar aviso de pré-cadastro"
+            aria-label="Fechar aviso de solicitação"
             className="shrink-0 rounded-lg p-1 text-muted-foreground transition-colors hover:text-foreground"
           >
             <X className="h-4 w-4" />
@@ -1689,7 +1702,7 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
         open={signupModalOpen}
         onClose={() => setSignupModalOpen(false)}
         title="Cadastre seu lava-jato"
-        subtitle="7 dias grátis para testar na prática. Sem fidelidade."
+        subtitle="Preencha os dados da sua empresa e envie sua solicitação direto pelo WhatsApp."
       >
         <form onSubmit={handlePreSignupSubmit} className="space-y-4">
           {leadError && (
@@ -1762,27 +1775,6 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
           </div>
 
           {/* Campos do Formulário */}
-          <div>
-            <label
-              htmlFor="lead-name"
-              className="mb-1.5 block text-xs font-semibold text-foreground"
-            >
-              Seu nome *
-            </label>
-            <div className="relative">
-              <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                id="lead-name"
-                type="text"
-                required
-                value={leadName}
-                onChange={(e) => setLeadName(e.target.value)}
-                placeholder="Ex: Carlos Alberto Souza"
-                className="luxury-input min-h-[46px] w-full rounded-xl pr-3 pl-10 text-sm"
-              />
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label
@@ -1815,8 +1807,9 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
               <input
                 id="lead-cnpj"
                 type="text"
+                inputMode="numeric"
                 value={leadCnpj}
-                onChange={(e) => setLeadCnpj(e.target.value)}
+                onChange={(e) => setLeadCnpj(formatCnpjMask(e.target.value))}
                 placeholder="00.000.000/0001-00"
                 className="luxury-input font-kpi min-h-[46px] w-full rounded-xl px-3.5 text-sm"
               />
@@ -1869,69 +1862,6 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="lead-username"
-                className="mb-1.5 block text-xs font-semibold text-foreground"
-              >
-                Usuário de acesso *
-              </label>
-              <div className="relative">
-                <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  id="lead-username"
-                  type="text"
-                  required
-                  autoComplete="username"
-                  value={leadUsername}
-                  onChange={(e) =>
-                    setLeadUsername(normalizeUsername(e.target.value))
-                  }
-                  placeholder="Ex: autolava"
-                  className="luxury-input font-kpi min-h-[46px] w-full rounded-xl pr-3 pl-10 text-sm"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="lead-password"
-                className="mb-1.5 block text-xs font-semibold text-foreground"
-              >
-                Senha de acesso *
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  id="lead-password"
-                  type={showLeadPassword ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  autoComplete="new-password"
-                  value={leadPassword}
-                  onChange={(e) => setLeadPassword(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
-                  className="luxury-input min-h-[46px] w-full rounded-xl pr-10 pl-10 text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowLeadPassword((prev) => !prev)}
-                  aria-label={
-                    showLeadPassword ? 'Ocultar senha' : 'Mostrar senha'
-                  }
-                  className="absolute top-1/2 right-1 flex min-h-[38px] min-w-[38px] -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
-                >
-                  {showLeadPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-
           <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-background/60 p-3 text-xs leading-relaxed text-muted-foreground">
             <input
               type="checkbox"
@@ -1974,14 +1904,25 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
 
           <button
             type="submit"
-            disabled={isRegistering}
-            className="btn-luxury-primary flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-extrabold disabled:cursor-not-allowed disabled:opacity-60"
+            tabIndex={-1}
+            aria-hidden="true"
+            className="sr-only"
           >
-            <span>
-              {isRegistering ? 'Criando conta...' : 'Cadastrar meu Lava-Jato'}
-            </span>
-            <ArrowRight className="h-4 w-4" />
+            Enviar solicitação pelo WhatsApp
           </button>
+
+          <a
+            ref={whatsappAnchorRef}
+            href={commercialWhatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={handleWhatsAppAnchorClick}
+            className="btn-luxury-primary flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-extrabold"
+          >
+            <MessageCircle className="h-4 w-4" />
+            <span>Enviar solicitação pelo WhatsApp</span>
+            <ArrowRight className="h-4 w-4" />
+          </a>
         </form>
       </BottomSheet>
     </div>

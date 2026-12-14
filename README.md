@@ -101,15 +101,66 @@ No Console do Firebase:
 
 ### 5. Comandos Disponíveis
 ```bash
-# Ambiente de desenvolvimento (porta 3000)
+# Ambiente de desenvolvimento full-stack (Express + Vite na porta 3000)
 npm run dev
 
 # Verificação de tipos TypeScript
 npm run lint
 
-# Build de produção
+# Build de produção do frontend
 npm run build
+
+# Executar servidor de produção (após npm run build)
+NODE_ENV=production npm start
 ```
+
+---
+
+## 💳 Pagamentos com Mercado Pago (Checkout Pro · Dois Planos)
+
+A plataforma integra o **Mercado Pago Checkout Pro** (Pix, Boleto e Cartão) para os dois planos comerciais do LavaFácil:
+
+- **Pátio Organizado (`patio_organizado`):** `R$ 49,90/mês`
+- **Gestão Total Pro (`gestao_total`):** `R$ 79,90/mês`
+
+### Arquitetura Segura
+1. **Segredos apenas no Servidor:** `MERCADOPAGO_ACCESS_TOKEN` e `MERCADOPAGO_WEBHOOK_SECRET` ficam exclusivamente em variáveis de ambiente do backend (`server.ts` / `server/mercadopago.ts`) e nunca vão para o bundle do navegador.
+2. **Catálogo e Autorização no Backend:** `POST /api/mercadopago/create-preference` valida o Firebase ID Token (`Authorization: Bearer`), verifica se o solicitante é o **Super Admin** ou o **Administrador (`admin`)** vinculado àquele `empresaId` e usa os preços autoritativos do servidor (`49.90` / `79.90`).
+3. **Webhook + Idempotência:** `POST /api/mercadopago/webhook` valida o cabeçalho `x-signature` (HMAC-SHA256 com `ts`, `v1`, `x-request-id` e `data.id`), consulta diretamente `GET /v1/payments/{id}` na API oficial do Mercado Pago e executa uma transação atômica no Firestore (`pagamentos_mp/mp_{id}` + `empresas/{empresaId}`) garantindo:
+   - Ativação imediata da loja (`status: 'ativo'`, `ativo: true`) e atualização do `plano`.
+   - Recálculo consistente de vencimento (`+30 dias`) em `dueDate`, `assinaturaProximoVencimento` e `dueAt`.
+   - Registro único em `historicoAssinatura` e `paymentHistory`, sem renovação duplicada em reenvios do webhook.
+
+### Variáveis de Ambiente (Sandbox e Produção)
+Configure no arquivo `.env` ou no painel de **Secrets** do ambiente:
+
+```env
+# Credenciais privadas do Mercado Pago (nunca prefixar com VITE_)
+MERCADOPAGO_ACCESS_TOKEN="TEST-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+MERCADOPAGO_WEBHOOK_SECRET="sua-assinatura-secreta-do-webhook"
+MERCADOPAGO_SANDBOX="true"
+# Opcional: URL pública do webhook (se omitida, usa ${APP_URL}/api/mercadopago/webhook)
+MERCADOPAGO_WEBHOOK_URL="https://seu-dominio.run.app/api/mercadopago/webhook"
+
+# Chave pública (opcional para uso futuro no frontend)
+VITE_MERCADOPAGO_PUBLIC_KEY="TEST-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+```
+
+- **Em Produção:** substitua pelas credenciais `APP_USR-...` e defina `MERCADOPAGO_SANDBOX="false"`.
+- **Permissão no Google Cloud (Firebase Admin SDK):** para que o servidor atualize o Firestore automaticamente no webhook, conceda o papel **`roles/datastore.user`** (*Usuário do Cloud Datastore*) à conta de serviço do ambiente no Console Google Cloud / IAM do seu projeto (`gen-lang-client-0232127514`).
+
+### Como Configurar e Testar no Sandbox
+1. Acesse o painel [Mercado Pago Developers](https://www.mercadopago.com.br/developers/pt) com sua conta e crie/selecione sua aplicação (**Checkout Pro**).
+2. Em **Suas integrações > Credenciais de teste**, copie o **Access Token** (`TEST-...`) para `MERCADOPAGO_ACCESS_TOKEN` e mantenha `MERCADOPAGO_SANDBOX="true"`.
+3. Em **Webhooks > Configurar notificações**:
+   - **URL de produção / teste:** `https://<sua-url-publica>/api/mercadopago/webhook`
+   - **Eventos:** marque **Pagamentos (`payment`)**.
+   - Copie a **Assinatura secreta** gerada e salve em `MERCADOPAGO_WEBHOOK_SECRET`.
+4. **Roteiro de Teste Sandbox:**
+   - Acesse uma loja em `aguardando_aprovacao` ou vencida (`EmpresaLockScreen`), ou clique em um recurso Pro bloqueado (`ProUpgradeGate`), ou gere o link pelo botão **Link MP** no **Painel do Super Admin**.
+   - Escolha o plano (**Pátio Organizado** ou **Gestão Total Pro**) e abra o **Checkout Pro** (`sandbox_init_point`).
+   - Utilize uma **conta de comprador de teste** e um **cartão de teste do Mercado Pago** (ou simulação Pix) conforme a documentação oficial.
+   - Após aprovar o pagamento, verifique que a loja é liberada automaticamente com `+30 dias` de vencimento e que o ID do pagamento aparece em `historicoAssinatura` sem duplicação.
 
 ---
 
@@ -117,7 +168,7 @@ npm run build
 
 - **Isolamento Multi-Tenant (`empresaId`):** Todas as coleções operacionais (`empresa_config`, `usuarios`, `clientes_veiculos`, `atendimentos`, `financeiro_movimentacoes`, `estoque` e `mensagens_alertas`) validam no servidor que o usuário pertence àquela empresa e bloqueiam trocas de `empresaId` ou leituras cruzadas.
 - **Troca Obrigatória de Senha (`mustChangePassword`):** Enquanto `mustChangePassword == true` no documento `usuarios/{uid}`, as regras do Firestore bloqueiam leituras e gravações nas coleções operacionais e permitem apenas a atualização controlada pelo próprio usuário para concluir a definição da nova senha.
-- **Vencimento e Bloqueio Real no Servidor (`dueAt`):** Além do bloqueio visual no app (`EmpresaLockScreen`), as regras exigem `status == 'ativo'`, `ativo == true` e `request.time <= dueAt` (`Timestamp` salvo para `23:59:59` do dia de vencimento). Apenas o `super_admin` pode alterar `dueAt`, planos e renovações na coleção `empresas`.
+- **Vencimento e Bloqueio Real no Servidor (`dueAt`):** Além do bloqueio visual no app (`EmpresaLockScreen`), as regras exigem `status == 'ativo'`, `ativo == true` e `request.time <= dueAt` (`Timestamp` salvo para `23:59:59` do dia de vencimento). Apenas o `super_admin` (ou o backend validado pelo Mercado Pago via Admin SDK) pode alterar `dueAt`, planos e renovações na coleção `empresas`.
 - **Concorrência Segura:** Avanços de status, pagamentos no caixa e estornos utilizam transações atômicas (`runTransaction`) com controle de versão.
 
 ---

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Building2,
   Calendar,
   CalendarPlus,
@@ -14,10 +15,12 @@ import {
   DollarSign,
   Download,
   Droplets,
+  ExternalLink,
   Eye,
   EyeOff,
   History,
   KeyRound,
+  Loader2,
   Lock,
   LogOut,
   Mail,
@@ -27,6 +30,7 @@ import {
   Moon,
   Phone,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
@@ -50,6 +54,7 @@ import {
   EmpresaRecord,
   EmpresaStatus,
   SuperAdminCompanyProfile,
+  WhatsAppLeadRecord,
 } from '../types/lavafacil';
 import {
   BRAZIL_STATES,
@@ -79,6 +84,12 @@ import {
   buildPlatformBackupSnapshot,
   ProductionCleanupResult,
 } from '../services/firestoreSync';
+import {
+  createMercadoPagoCheckout,
+  CreateMercadoPagoCheckoutResponse,
+  fetchMercadoPagoStatus,
+  verifyMercadoPagoPayment,
+} from '../services/mercadopagoClient';
 import { usernameToFirebaseEmail } from '../lib/firebase';
 import { BottomSheet } from './BottomSheet';
 
@@ -212,6 +223,30 @@ function buildSmartWhatsappUrl(
   return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
 }
 
+function buildLeadWhatsappReplyUrl(lead: WhatsAppLeadRecord): string {
+  const digits = lead.whatsapp.replace(/\D/g, '');
+  const full = digits.startsWith('55') ? digits : `55${digits}`;
+  const planTitle = getEmpresaPlanTitle(lead.plano);
+  const planPrice = getEmpresaPlanPrice(lead.plano);
+  const text = `Olá! Recebemos a solicitação do "${lead.nomeLavaJato}" pelo site do LavaFácil para o plano ${planTitle} (${planPrice}). Já estou com seu cadastro em mãos para ativarmos o acesso exclusivo do seu lava-jato!`;
+  return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
+}
+
+function buildMpCheckoutWhatsappUrl(
+  emp: EmpresaRecord,
+  checkout: CreateMercadoPagoCheckoutResponse
+): string {
+  const digits = emp.telefone.replace(/\D/g, '');
+  const full = digits.startsWith('55') ? digits : `55${digits}`;
+  const firstName = emp.nomeDono.trim().split(' ')[0] || 'parceiro';
+  const amountLabel = checkout.amount.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+  const text = `Olá, ${firstName}! Segue o link seguro do Mercado Pago (Pix, Boleto ou Cartão) para o plano *${checkout.planTitle}* (${amountLabel}/mês) do *${emp.nomeFantasia}* no LavaFácil:\n\n${checkout.checkoutUrl}\n\nAssim que o pagamento for aprovado, seu acesso será liberado automaticamente por +30 dias!`;
+  return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
+}
+
 function getAssinaturaStatusBadgeClasses(
   status?: AssinaturaStatusPagamento
 ): string {
@@ -230,6 +265,7 @@ function getAssinaturaStatusBadgeClasses(
 export function SuperAdminDashboard() {
   const {
     empresas,
+    whatsappLeads,
     platformUsuarios,
     platformAnnouncement,
     superAdminCompany,
@@ -250,6 +286,8 @@ export function SuperAdminDashboard() {
     savePlatformAnnouncement,
     saveSuperAdminProfileAndCompany,
     cleanupTestEnvironment,
+    updateWhatsAppLeadStatus,
+    deleteWhatsAppLead,
     changeOwnPassword,
     hasPasswordAuthProvider,
     firebaseConfigured,
@@ -259,6 +297,8 @@ export function SuperAdminDashboard() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos');
   const [searchTerm, setSearchTerm] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyLeadId, setBusyLeadId] = useState<string | null>(null);
+  const [confirmDeleteLeadId, setConfirmDeleteLeadId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Editor inline de cobrança no card
@@ -318,6 +358,21 @@ export function SuperAdminDashboard() {
   const [modalNotes, setModalNotes] = useState('');
   const [modalRenewObs, setModalRenewObs] = useState('');
 
+  // Mercado Pago Checkout Pro no Super Admin
+  const [mpConfigured, setMpConfigured] = useState<boolean | null>(null);
+  const [mpSandbox, setMpSandbox] = useState(true);
+  const [mpLinksByEmpresa, setMpLinksByEmpresa] = useState<
+    Record<string, CreateMercadoPagoCheckoutResponse>
+  >({});
+  const [mpGeneratingEmpresaId, setMpGeneratingEmpresaId] = useState<
+    string | null
+  >(null);
+  const [mpVerifyingEmpresaId, setMpVerifyingEmpresaId] = useState<
+    string | null
+  >(null);
+  const [mpModalPlan, setMpModalPlan] =
+    useState<EmpresaPlan>('gestao_total');
+
   // Modal de Limpeza / Preparação para Produção
   const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
   const [selectedCleanupEmpIds, setSelectedCleanupEmpIds] = useState<string[]>([]);
@@ -351,6 +406,7 @@ export function SuperAdminDashboard() {
   const [newMustChangePassword, setNewMustChangePassword] = useState(true);
   const [newEmpresaError, setNewEmpresaError] = useState('');
   const [creatingEmpresa, setCreatingEmpresa] = useState(false);
+  const [convertingLeadId, setConvertingLeadId] = useState<string | null>(null);
   const [createdSummary, setCreatedSummary] = useState<{
     empresa: EmpresaRecord;
     loginIdentifier: string;
@@ -370,13 +426,26 @@ export function SuperAdminDashboard() {
     return map;
   }, [platformUsuarios]);
 
+  const activeLeads = useMemo(
+    () => whatsappLeads.filter((lead) => lead.statusLead !== 'convertido'),
+    [whatsappLeads]
+  );
+
   const summary = useMemo(() => {
     const total = empresas.length;
     const activeList = empresas.filter((e) => e.status === 'ativo');
     const ativos = activeList.length;
-    const aguardando = empresas.filter(
+    const aguardandoEmpresas = empresas.filter(
       (e) => e.status === 'aguardando_aprovacao'
     ).length;
+    const leadsAguardando = activeLeads.filter(
+      (l) => l.statusLead === 'aguardando'
+    ).length;
+    const leadsEmAndamento = activeLeads.filter(
+      (l) => l.statusLead === 'em_andamento'
+    ).length;
+    const pendingLeadsTotal = activeLeads.length;
+    const aguardando = aguardandoEmpresas + pendingLeadsTotal;
     const bloqueados = empresas.filter((e) => e.status === 'bloqueado').length;
     const mrr = activeList.reduce(
       (acc, emp) => acc + getEmpresaPlanNumericPrice(emp.plano),
@@ -390,8 +459,32 @@ export function SuperAdminDashboard() {
       return due.state === 'overdue' || due.state === 'soon';
     }).length;
 
-    return { total, ativos, aguardando, bloqueados, mrr, vencendoOuVencidos };
-  }, [empresas]);
+    return {
+      total,
+      ativos,
+      aguardando,
+      aguardandoEmpresas,
+      pendingLeadsTotal,
+      leadsAguardando,
+      leadsEmAndamento,
+      bloqueados,
+      mrr,
+      vencendoOuVencidos,
+    };
+  }, [empresas, activeLeads]);
+
+  const filteredActiveLeads = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return activeLeads.filter((lead) => {
+      if (!q) return true;
+      return (
+        lead.nomeLavaJato.toLowerCase().includes(q) ||
+        lead.whatsapp.toLowerCase().includes(q) ||
+        lead.email.toLowerCase().includes(q) ||
+        (lead.cnpj || '').toLowerCase().includes(q)
+      );
+    });
+  }, [activeLeads, searchTerm]);
 
   const filteredEmpresas = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -467,6 +560,92 @@ export function SuperAdminDashboard() {
       }, 2000);
     } catch {
       showToast('Não foi possível copiar o ID automaticamente.', 'warning');
+    }
+  };
+
+  React.useEffect(() => {
+    let active = true;
+    void fetchMercadoPagoStatus()
+      .then((res) => {
+        if (!active) return;
+        setMpConfigured(res.configured);
+        setMpSandbox(res.sandbox);
+      })
+      .catch(() => {
+        if (active) setMpConfigured(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleGenerateMpLink = async (
+    emp: EmpresaRecord,
+    planId: EmpresaPlan
+  ) => {
+    if (mpGeneratingEmpresaId) return;
+    setMpGeneratingEmpresaId(emp.id);
+    try {
+      const res = await createMercadoPagoCheckout({
+        empresaId: emp.id,
+        planId,
+      });
+      setMpLinksByEmpresa((prev) => ({ ...prev, [emp.id]: res }));
+      try {
+        await navigator.clipboard.writeText(res.checkoutUrl);
+        setCopiedId(`mp-link-${emp.id}`);
+        window.setTimeout(() => {
+          setCopiedId((prev) => (prev === `mp-link-${emp.id}` ? null : prev));
+        }, 2500);
+        showToast(
+          `Link Mercado Pago (${res.planTitle}) gerado e copiado!`
+        );
+      } catch {
+        showToast(`Link Mercado Pago (${res.planTitle}) gerado!`);
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao gerar link de cobrança do Mercado Pago.',
+        'warning'
+      );
+    } finally {
+      setMpGeneratingEmpresaId(null);
+    }
+  };
+
+  const handleCopyMpLink = async (url: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(key);
+      showToast('Link do Mercado Pago copiado!');
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === key ? null : prev));
+      }, 2500);
+    } catch {
+      showToast('Não foi possível copiar o link automaticamente.', 'warning');
+    }
+  };
+
+  const handleVerifyMpPayment = async (empId: string) => {
+    if (mpVerifyingEmpresaId) return;
+    setMpVerifyingEmpresaId(empId);
+    try {
+      const res = await verifyMercadoPagoPayment({ empresaId: empId });
+      showToast(
+        res.message,
+        res.status === 'approved' ? 'success' : 'info'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível verificar o pagamento no Mercado Pago.',
+        'warning'
+      );
+    } finally {
+      setMpVerifyingEmpresaId(null);
     }
   };
 
@@ -707,6 +886,7 @@ export function SuperAdminDashboard() {
     setNewShowSenha(false);
     setNewMustChangePassword(true);
     setNewEmpresaError('');
+    setConvertingLeadId(null);
     setCreatedSummary(null);
     setCopiedAccessData(false);
   };
@@ -714,6 +894,43 @@ export function SuperAdminDashboard() {
   const openNewEmpresaModal = () => {
     resetNewEmpresaForm();
     setNewEmpresaModalOpen(true);
+  };
+
+  const openNewEmpresaFromLead = (lead: WhatsAppLeadRecord) => {
+    resetNewEmpresaForm();
+    setConvertingLeadId(lead.id);
+    setNewNomeFantasia(lead.nomeLavaJato);
+    setNewCnpjCpf(lead.cnpj || '');
+    setNewTelefone(formatPhoneMask(lead.whatsapp));
+    setNewPlano(normalizeEmpresaPlan(lead.plano));
+    setNewUsuarioOuEmail(lead.email);
+    setNewStatusInicial('ativo');
+    setNewCobrancaInicial('pago');
+    setNewDueDate(computeRenewedDueDateYmd(null, 30));
+    setNewEmpresaModalOpen(true);
+  };
+
+  const handleToggleLeadInProgress = async (lead: WhatsAppLeadRecord) => {
+    if (busyLeadId) return;
+    setBusyLeadId(lead.id);
+    try {
+      const nextStatus =
+        lead.statusLead === 'em_andamento' ? 'aguardando' : 'em_andamento';
+      await updateWhatsAppLeadStatus(lead.id, nextStatus);
+    } finally {
+      setBusyLeadId(null);
+    }
+  };
+
+  const handleDeleteLead = async (leadId: string) => {
+    if (busyLeadId) return;
+    setBusyLeadId(leadId);
+    try {
+      await deleteWhatsAppLead(leadId);
+      setConfirmDeleteLeadId(null);
+    } finally {
+      setBusyLeadId(null);
+    }
   };
 
   const handleStatusInicialChange = (
@@ -798,6 +1015,14 @@ export function SuperAdminDashboard() {
           res.error || 'Não foi possível concluir o cadastro da empresa.'
         );
         return;
+      }
+
+      if (convertingLeadId) {
+        void updateWhatsAppLeadStatus(convertingLeadId, 'convertido', {
+          empresaConvertidaId: res.empresa.id,
+          silent: true,
+        });
+        setConvertingLeadId(null);
       }
 
       setCreatedSummary({
@@ -885,6 +1110,7 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
     setModalDueDate(emp.assinaturaProximoVencimento || emp.dueDate || '');
     setModalNotes(emp.internalNotes || '');
     setModalRenewObs('');
+    setMpModalPlan(normalizeEmpresaPlan(emp.plano));
 
     const empUsers = usersByEmpresa.get(emp.id) || [];
     const owner =
@@ -1302,7 +1528,9 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
               {summary.aguardando}
             </p>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Aprovação pendente
+              {summary.pendingLeadsTotal > 0 || summary.aguardandoEmpresas > 0
+                ? `${summary.pendingLeadsTotal} lead(s) WhatsApp · ${summary.aguardandoEmpresas} empresa(s)`
+                : 'Aprovação ou contato'}
             </p>
           </button>
 
@@ -1380,7 +1608,7 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                 key={tab.id}
                 type="button"
                 onClick={() => setStatusFilter(tab.id)}
-                className={`min-h-[36px] rounded-lg px-3 text-xs font-bold whitespace-nowrap transition-colors ${
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold whitespace-nowrap transition-colors ${
                   statusFilter === tab.id
                     ? tab.id === 'vencendo'
                       ? 'bg-rose-600 text-white'
@@ -1388,35 +1616,320 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                     : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
                 }`}
               >
-                {tab.label}
+                <span>{tab.label}</span>
+                {tab.id === 'aguardando_aprovacao' && summary.aguardando > 0 && (
+                  <span
+                    className={`font-kpi rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
+                      statusFilter === 'aguardando_aprovacao'
+                        ? 'bg-black/20 text-white dark:text-slate-950'
+                        : 'bg-accent/20 text-amber-800 dark:text-accent'
+                    }`}
+                  >
+                    {summary.aguardando}
+                  </span>
+                )}
               </button>
             ))}
           </div>
         </section>
 
-        {/* Empresas List */}
-        {filteredEmpresas.length === 0 ? (
-          <div className="luxury-card rounded-2xl p-8 text-center">
-            <Building2 className="mx-auto h-9 w-9 text-muted-foreground/60" />
-            <p className="mt-2 text-sm font-bold text-foreground">
-              {empresas.length === 0
-                ? 'Nenhuma empresa cadastrada ainda'
-                : 'Nenhuma empresa encontrada neste filtro'}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {empresas.length === 0
-                ? 'Cadastre manualmente seu primeiro lava-jato cliente para liberar o painel isolado da loja.'
-                : 'Altere o filtro acima, ajuste sua busca ou cadastre uma nova loja manualmente.'}
-            </p>
+        {/* Alerta rápido na aba Todos quando existem Leads WhatsApp pendentes */}
+        {statusFilter !== 'aguardando_aprovacao' && summary.pendingLeadsTotal > 0 && (
+          <section
+            aria-label="Solicitações via WhatsApp aguardando atendimento"
+            className="luxury-card flex flex-col justify-between gap-3 rounded-2xl border-emerald-500/40 bg-emerald-500/8 px-4 py-3 sm:flex-row sm:items-center"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                <MessageCircle className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-foreground">
+                  {summary.pendingLeadsTotal === 1
+                    ? '1 solicitação via WhatsApp aguardando contato ou ativação'
+                    : `${summary.pendingLeadsTotal} solicitações via WhatsApp aguardando contato ou ativação`}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {summary.leadsAguardando} aguardando primeiro contato ·{' '}
+                  {summary.leadsEmAndamento} em andamento
+                </p>
+              </div>
+            </div>
             <button
               type="button"
-              onClick={openNewEmpresaModal}
-              className="btn-electric mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-xs font-extrabold whitespace-nowrap"
+              onClick={() => setStatusFilter('aguardando_aprovacao')}
+              className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/45 bg-emerald-600 px-4 text-xs font-bold whitespace-nowrap text-white transition-colors hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950"
             >
-              <Plus className="h-4 w-4" />
-              <span>Cadastrar Nova Empresa</span>
+              <span>Ver fila em Aguardando</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </button>
-          </div>
+          </section>
+        )}
+
+        {/* Fila dedicada na aba Aguardando: Leads via WhatsApp + Empresas Pendentes */}
+        {statusFilter === 'aguardando_aprovacao' && (
+          <section
+            aria-label="Fila de leads via WhatsApp aguardando atendimento"
+            className="space-y-4"
+          >
+            <div className="luxury-card flex flex-col justify-between gap-3 rounded-2xl border-accent/40 bg-accent/8 px-4 py-3.5 sm:flex-row sm:items-center">
+              <div>
+                <h2 className="font-display text-sm font-extrabold text-foreground">
+                  Fila de Aguardando ({summary.aguardando} no total)
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  <strong className="text-emerald-700 dark:text-emerald-300">
+                    {summary.pendingLeadsTotal} Lead(s) WhatsApp
+                  </strong>{' '}
+                  ({summary.leadsAguardando} aguardando · {summary.leadsEmAndamento} em andamento) ·{' '}
+                  <strong className="text-amber-800 dark:text-accent">
+                    {summary.aguardandoEmpresas} Empresa(s) já cadastrada(s)
+                  </strong>{' '}
+                  aguardando aprovação
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openNewEmpresaModal}
+                className="btn-electric inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-extrabold whitespace-nowrap"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Cadastrar Loja Manualmente</span>
+              </button>
+            </div>
+
+            {filteredActiveLeads.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <MessageCircle className="h-4 w-4 text-emerald-500" />
+                    <h3 className="font-display text-sm font-extrabold text-foreground">
+                      Leads WhatsApp — Aguardando contato/ativação (
+                      {filteredActiveLeads.length})
+                    </h3>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    Registrados ao clicar em &ldquo;Enviar solicitação pelo WhatsApp&rdquo;
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {filteredActiveLeads.map((lead) => {
+                    const isLeadBusy = busyLeadId === lead.id;
+                    const isInProgress = lead.statusLead === 'em_andamento';
+                    const isConfirmingDelete = confirmDeleteLeadId === lead.id;
+                    const leadIsPro = isProPlan(lead.plano);
+
+                    return (
+                      <article
+                        key={lead.id}
+                        className={`luxury-card luxury-card-hover flex flex-col justify-between rounded-2xl p-5 ${
+                          isInProgress
+                            ? 'border-primary/45'
+                            : 'border-emerald-500/45'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                              <MessageCircle className="h-3 w-3" />
+                              <span>Lead WhatsApp</span>
+                            </span>
+
+                            <span
+                              className={`shrink-0 rounded-lg border px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap ${
+                                isInProgress
+                                  ? 'border-primary/40 bg-primary/12 text-sky-800 dark:text-primary'
+                                  : 'border-accent/45 bg-accent/15 text-amber-800 dark:text-accent'
+                              }`}
+                            >
+                              {isInProgress
+                                ? 'Contatado / Em andamento'
+                                : 'Aguardando contato'}
+                            </span>
+                          </div>
+
+                          <h4 className="font-display mt-3 truncate text-lg font-extrabold text-foreground">
+                            {lead.nomeLavaJato}
+                          </h4>
+
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold ${
+                                leadIsPro
+                                  ? 'border-accent/40 bg-accent/15 text-amber-800 dark:text-accent'
+                                  : 'border-primary/35 bg-primary/12 text-sky-800 dark:text-primary'
+                              }`}
+                            >
+                              {leadIsPro && (
+                                <Crown className="h-3 w-3 text-accent" />
+                              )}
+                              <span>
+                                {getEmpresaPlanTitle(lead.plano)} ·{' '}
+                                {getEmpresaPlanPrice(lead.plano)}
+                              </span>
+                            </span>
+                          </div>
+
+                          <div className="mt-4 space-y-2 border-t border-border pt-3.5 text-xs text-muted-foreground">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <Phone className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                                <span className="font-kpi truncate font-bold text-foreground">
+                                  {lead.whatsapp}
+                                </span>
+                              </div>
+                              <a
+                                href={buildLeadWhatsappReplyUrl(lead)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-bold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
+                              >
+                                <span>Abrir WhatsApp</span>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <Mail className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                              <span className="truncate text-foreground">
+                                {lead.email}
+                              </span>
+                            </div>
+
+                            {lead.cnpj && (
+                              <div className="flex items-center gap-2">
+                                <Building2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                                <span className="font-kpi truncate">
+                                  CNPJ: {lead.cnpj}
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="flex items-center gap-2">
+                              <Clock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                              <span>
+                                Solicitado em:{' '}
+                                <strong className="font-kpi text-foreground">
+                                  {formatDateTimePtBr(lead.criadoEm)}
+                                </strong>
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-4 space-y-2 border-t border-border pt-3.5">
+                          <button
+                            type="button"
+                            disabled={isLeadBusy}
+                            onClick={() => openNewEmpresaFromLead(lead)}
+                            className="btn-electric flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold whitespace-nowrap disabled:opacity-60"
+                          >
+                            <Plus className="h-4 w-4" />
+                            <span>Converter em Empresa</span>
+                          </button>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isLeadBusy}
+                              onClick={() => {
+                                void handleToggleLeadInProgress(lead);
+                              }}
+                              className="flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-bold whitespace-nowrap text-foreground transition-colors hover:border-primary/45 hover:bg-primary/10 disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
+                              <span>
+                                {isInProgress
+                                  ? 'Voltar p/ Aguardando'
+                                  : 'Marcar Contatado'}
+                              </span>
+                            </button>
+
+                            {isConfirmingDelete ? (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isLeadBusy}
+                                  onClick={() => {
+                                    void handleDeleteLead(lead.id);
+                                  }}
+                                  className="min-h-[36px] rounded-xl bg-rose-600 px-3 text-xs font-bold text-white hover:bg-rose-500 disabled:opacity-60"
+                                >
+                                  Confirmar
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isLeadBusy}
+                                  onClick={() => setConfirmDeleteLeadId(null)}
+                                  className="min-h-[36px] rounded-xl border border-border px-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isLeadBusy}
+                                onClick={() => setConfirmDeleteLeadId(lead.id)}
+                                title="Arquivar ou remover lead (spam/teste)"
+                                className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border border-rose-500/35 bg-surface px-3 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-500/12 disabled:opacity-60 dark:text-rose-300"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Remover</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {filteredEmpresas.length > 0 && (
+              <div className="flex items-center gap-2 pt-2">
+                <Building2 className="h-4 w-4 text-accent" />
+                <h3 className="font-display text-sm font-extrabold text-foreground">
+                  Empresas Já Cadastradas — Aguardando Aprovação (
+                  {filteredEmpresas.length})
+                </h3>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Empresas List */}
+        {filteredEmpresas.length === 0 ? (
+          statusFilter === 'aguardando_aprovacao' &&
+          filteredActiveLeads.length > 0 ? null : (
+            <div className="luxury-card rounded-2xl p-8 text-center">
+              <Building2 className="mx-auto h-9 w-9 text-muted-foreground/60" />
+              <p className="mt-2 text-sm font-bold text-foreground">
+                {statusFilter === 'aguardando_aprovacao'
+                  ? 'Nenhuma solicitação ou empresa aguardando no momento'
+                  : empresas.length === 0
+                  ? 'Nenhuma empresa cadastrada ainda'
+                  : 'Nenhuma empresa encontrada neste filtro'}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {statusFilter === 'aguardando_aprovacao'
+                  ? 'Novos leads enviados pelo botão de WhatsApp do site e lojas pendentes aparecerão automaticamente aqui.'
+                  : empresas.length === 0
+                  ? 'Cadastre manualmente seu primeiro lava-jato cliente para liberar o painel isolado da loja.'
+                  : 'Altere o filtro acima, ajuste sua busca ou cadastre uma nova loja manualmente.'}
+              </p>
+              <button
+                type="button"
+                onClick={openNewEmpresaModal}
+                className="btn-electric mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-xs font-extrabold whitespace-nowrap"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Cadastrar Nova Empresa</span>
+              </button>
+            </div>
+          )
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {filteredEmpresas.map((emp) => {
@@ -1924,6 +2437,26 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                       {isEditing ? 'Fechar' : 'Cobrança / Venc.'}
                     </button>
 
+                    {firebaseConfigured &&
+                      mpConfigured !== false &&
+                      emp.assinaturaStatusPagamento !== 'isento' && (
+                        <button
+                          type="button"
+                          disabled={mpGeneratingEmpresaId === emp.id}
+                          onClick={() => {
+                            void handleGenerateMpLink(emp, normalizedPlano);
+                          }}
+                          className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/12 px-3 text-xs font-bold whitespace-nowrap text-sky-700 transition-colors hover:bg-sky-500/20 disabled:opacity-60 dark:text-sky-300"
+                        >
+                          {mpGeneratingEmpresaId === emp.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <CreditCard className="h-3.5 w-3.5" />
+                          )}
+                          <span>Link MP</span>
+                        </button>
+                      )}
+
                     <button
                       type="button"
                       onClick={() => openSupportModal(emp)}
@@ -1933,6 +2466,79 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                       <span>Assinatura, Detalhes e Suporte</span>
                     </button>
                   </div>
+
+                  {mpLinksByEmpresa[emp.id] && (
+                    <div className="mt-3 space-y-2 rounded-xl border border-sky-500/35 bg-sky-500/8 p-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-foreground">
+                          Checkout Pro · {mpLinksByEmpresa[emp.id].planTitle} (
+                          {formatCurrencyBrl(mpLinksByEmpresa[emp.id].amount)})
+                        </span>
+                        {mpLinksByEmpresa[emp.id].sandbox && (
+                          <span className="rounded border border-accent/40 bg-accent/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-accent">
+                            Sandbox
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void handleCopyMpLink(
+                              mpLinksByEmpresa[emp.id].checkoutUrl,
+                              `mp-link-${emp.id}`
+                            );
+                          }}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-[11px] font-bold text-foreground hover:border-primary/40"
+                        >
+                          {copiedId === `mp-link-${emp.id}` ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          <span>Copiar Link</span>
+                        </button>
+                        <a
+                          href={mpLinksByEmpresa[emp.id].checkoutUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-[11px] font-bold text-foreground hover:border-primary/40"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>Abrir</span>
+                        </a>
+                        {emp.telefone && (
+                          <a
+                            href={buildMpCheckoutWhatsappUrl(
+                              emp,
+                              mpLinksByEmpresa[emp.id]
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/12 px-2.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            <span>Enviar WhatsApp</span>
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          disabled={mpVerifyingEmpresaId === emp.id}
+                          onClick={() => {
+                            void handleVerifyMpPayment(emp.id);
+                          }}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-[11px] font-bold text-foreground hover:border-primary/40 disabled:opacity-60"
+                        >
+                          {mpVerifyingEmpresaId === emp.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="h-3.5 w-3.5" />
+                          )}
+                          <span>Verificar</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </article>
               );
             })}
@@ -2402,6 +3008,145 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                   <span>Confirmar Pagamento (+30 dias)</span>
                 </button>
               </div>
+
+              {/* Cobrança Online Automática via Mercado Pago (Dois Planos) */}
+              {firebaseConfigured && mpConfigured !== false && (
+                <div className="space-y-3 rounded-xl border border-sky-500/35 bg-sky-500/8 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-sky-800 dark:text-sky-300">
+                      <CreditCard className="h-4 w-4" />
+                      <span>Checkout Pro · Mercado Pago</span>
+                    </div>
+                    {mpConfigured && mpSandbox && (
+                      <span className="rounded border border-accent/40 bg-accent/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-accent">
+                        Sandbox (Teste)
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {PLAN_LIST.map((planOpt) => {
+                      const activeChoice = mpModalPlan === planOpt.id;
+                      return (
+                        <button
+                          key={planOpt.id}
+                          type="button"
+                          onClick={() => setMpModalPlan(planOpt.id)}
+                          className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                            activeChoice
+                              ? planOpt.id === 'gestao_total'
+                                ? 'border-accent bg-accent/15 text-foreground'
+                                : 'border-primary bg-primary/15 text-foreground'
+                              : 'border-border bg-surface text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <span className="flex items-center gap-1">
+                            {planOpt.id === 'gestao_total' && (
+                              <Crown className="h-3.5 w-3.5 text-accent" />
+                            )}
+                            <span>{planOpt.title}</span>
+                          </span>
+                          <span className="font-kpi text-primary">
+                            {planOpt.priceLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={mpGeneratingEmpresaId === supportEmpresa.id}
+                      onClick={() => {
+                        void handleGenerateMpLink(supportEmpresa, mpModalPlan);
+                      }}
+                      className="btn-electric inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold disabled:opacity-60"
+                    >
+                      {mpGeneratingEmpresaId === supportEmpresa.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <CreditCard className="h-3.5 w-3.5" />
+                      )}
+                      <span>Gerar Link Checkout Pro</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={mpVerifyingEmpresaId === supportEmpresa.id}
+                      onClick={() => {
+                        void handleVerifyMpPayment(supportEmpresa.id);
+                      }}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-60"
+                    >
+                      {mpVerifyingEmpresaId === supportEmpresa.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      )}
+                      <span>Verificar Pagamento Agora</span>
+                    </button>
+                  </div>
+
+                  {mpLinksByEmpresa[supportEmpresa.id] && (
+                    <div className="space-y-2 rounded-xl border border-border bg-surface/80 p-3 text-xs">
+                      <p className="font-semibold text-foreground">
+                        Link pronto para{' '}
+                        <strong>
+                          {mpLinksByEmpresa[supportEmpresa.id].planTitle}
+                        </strong>{' '}
+                        (
+                        {formatCurrencyBrl(
+                          mpLinksByEmpresa[supportEmpresa.id].amount
+                        )}
+                        ):
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void handleCopyMpLink(
+                              mpLinksByEmpresa[supportEmpresa.id].checkoutUrl,
+                              `modal-mp-${supportEmpresa.id}`
+                            );
+                          }}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-bold text-foreground hover:border-primary/40"
+                        >
+                          {copiedId === `modal-mp-${supportEmpresa.id}` ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          <span>Copiar Link</span>
+                        </button>
+                        <a
+                          href={mpLinksByEmpresa[supportEmpresa.id].checkoutUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-bold text-foreground hover:border-primary/40"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>Abrir Checkout</span>
+                        </a>
+                        {supportEmpresa.telefone && (
+                          <a
+                            href={buildMpCheckoutWhatsappUrl(
+                              supportEmpresa,
+                              mpLinksByEmpresa[supportEmpresa.id]
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/12 px-3 text-xs font-bold text-emerald-700 dark:text-emerald-300"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            <span>Enviar no WhatsApp</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Histórico de Mensalidades */}
               <div className="space-y-2 border-t border-border pt-3">
@@ -3419,6 +4164,18 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
           </div>
         ) : (
           <form onSubmit={handleCreateEmpresaSubmit} className="space-y-5">
+            {convertingLeadId && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200">
+                <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+                <span>
+                  Dados pré-preenchidos a partir do{' '}
+                  <strong>Lead WhatsApp</strong>. Confira as informações,
+                  informe o nome do responsável e defina a senha provisória para
+                  concluir a conversão.
+                </span>
+              </div>
+            )}
+
             {newEmpresaError && (
               <div
                 role="alert"

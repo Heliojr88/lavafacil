@@ -53,6 +53,8 @@ import {
   Vehicle,
   WashOrder,
   WashStatus,
+  WhatsAppLeadRecord,
+  WhatsAppLeadStatus,
 } from '../types/lavafacil';
 import {
   createBasicoSeedState,
@@ -113,6 +115,7 @@ import {
   STORAGE_KEY_PREFIX,
   SUPER_ADMIN_COMPANY_STORAGE_KEY,
   THEME_KEY,
+  WHATSAPP_LEADS_STORAGE_KEY,
 } from '../utils/storageCleanup';
 import {
   adminToUsuarioDoc,
@@ -120,7 +123,9 @@ import {
   completeAtendimentoTransactional,
   completeUsuarioMandatoryPasswordChangeInFirestore,
   createEmpresaBySuperAdminInFirestore,
+  createWhatsAppLeadInFirestore,
   deleteUsuarioFromFirestore,
+  deleteWhatsAppLeadFromFirestore,
   ensureSuperAdminCompanyInFirestore,
   fetchEmpresaDocById,
   fetchUsuarioDocByUid,
@@ -149,9 +154,11 @@ import {
   subscribeToPlatformAnnouncement,
   subscribeToSingleEmpresa,
   subscribeToSuperAdminCompany,
+  subscribeToWhatsAppLeadsForSuperAdmin,
   syncEmpresaDueAtInFirestore,
   updateAtendimentoTransactional,
   updateEmpresaInFirestore,
+  updateWhatsAppLeadStatusInFirestore,
   UsuarioPerfilDoc,
   verifyEmpresaAdminCredentials,
 } from '../services/firestoreSync';
@@ -233,6 +240,14 @@ export interface CreateEmpresaBySuperAdminResult {
   authEmail?: string;
 }
 
+export interface CreateWhatsAppLeadPayload {
+  nomeLavaJato: string;
+  cnpj?: string | null;
+  whatsapp: string;
+  email: string;
+  plano: EmpresaPlan;
+}
+
 interface RegisterAndWashPayload {
   customer: {
     name: string;
@@ -274,6 +289,7 @@ interface CompleteOrderPayload {
 interface LavaFacilContextValue {
   state: LavaFacilState;
   empresas: EmpresaRecord[];
+  whatsappLeads: WhatsAppLeadRecord[];
   platformUsuarios: UsuarioPerfilDoc[];
   platformAnnouncement: PlatformAnnouncement | null;
   superAdminCompany: SuperAdminCompanyProfile;
@@ -382,6 +398,15 @@ interface LavaFacilContextValue {
     empresaIds: string[];
     deleteAvisoGlobal: boolean;
   }) => Promise<ProductionCleanupResult>;
+  createWhatsAppLead: (
+    payload: CreateWhatsAppLeadPayload
+  ) => Promise<WhatsAppLeadRecord | null>;
+  updateWhatsAppLeadStatus: (
+    leadId: string,
+    statusLead: WhatsAppLeadStatus,
+    options?: { empresaConvertidaId?: string; silent?: boolean }
+  ) => Promise<void>;
+  deleteWhatsAppLead: (leadId: string) => Promise<void>;
   logout: () => Promise<void>;
   updateOwnProfile: (params: { name: string; phone: string; email: string }) => void;
   changeOwnPassword: (
@@ -688,9 +713,28 @@ function purgeCloudTenantLocalStorage() {
   purgeCloudTenantStorage();
 }
 
+function loadWhatsAppLeadsFromStorage(): WhatsAppLeadRecord[] {
+  if (isFirebaseConfigured) return [];
+  try {
+    const raw = localStorage.getItem(WHATSAPP_LEADS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed as WhatsAppLeadRecord[];
+      }
+    }
+  } catch {
+    // Ignore storage issues
+  }
+  return [];
+}
+
 export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
   const [empresas, setEmpresas] = useState<EmpresaRecord[]>(() =>
     isFirebaseConfigured ? [] : loadEmpresasFromStorage()
+  );
+  const [whatsappLeads, setWhatsappLeads] = useState<WhatsAppLeadRecord[]>(() =>
+    loadWhatsAppLeadsFromStorage()
   );
   const [localAdmins, setLocalAdmins] = useState<AdminProfile[]>(() =>
     isFirebaseConfigured ? [] : loadLocalAdminsFromStorage()
@@ -812,6 +856,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     let unsubscribeAllUsuarios = () => {};
     let unsubscribeAnnouncement = () => {};
     let unsubscribeSuperCompany = () => {};
+    let unsubscribeWhatsAppLeads = () => {};
     let currentSubscribedTenantEmpresaId: string | null = null;
     let loadingGuardTimer: number | null = null;
     let expiryTimer: number | null = null;
@@ -854,6 +899,8 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       unsubscribeAnnouncement = () => {};
       unsubscribeSuperCompany();
       unsubscribeSuperCompany = () => {};
+      unsubscribeWhatsAppLeads();
+      unsubscribeWhatsAppLeads = () => {};
       currentSubscribedTenantEmpresaId = null;
     };
 
@@ -895,6 +942,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         setState(createNeutralBlankTenantState());
         if (perfilDoc.mustChangePassword) {
           setEmpresas([]);
+          setWhatsappLeads([]);
           setCloudPlatformUsuarios([]);
           setPlatformAnnouncement(null);
           clearLoadingGuard();
@@ -933,6 +981,11 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
             if (!cancelled) {
               setSuperAdminCompany(company || createSuperAdminCompanySeed());
             }
+          },
+        });
+        unsubscribeWhatsAppLeads = subscribeToWhatsAppLeadsForSuperAdmin({
+          onLeads: (list) => {
+            if (!cancelled) setWhatsappLeads(list);
           },
         });
         return;
@@ -1103,6 +1156,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         setCloudActiveEmpresa(null);
         setCloudPlatformUsuarios([]);
         setEmpresas([]);
+        setWhatsappLeads([]);
         setPlatformAnnouncement(null);
         setSuperAdminCompany(createSuperAdminCompanySeed());
         setState(createNeutralBlankTenantState());
@@ -1141,6 +1195,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           setCloudActiveEmpresa(null);
           setCloudPlatformUsuarios([]);
           setEmpresas([]);
+          setWhatsappLeads([]);
           setPlatformAnnouncement(null);
           setState(createNeutralBlankTenantState());
           setSession(null);
@@ -1157,6 +1212,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
             setCloudActiveEmpresa(null);
             setCloudPlatformUsuarios([]);
             setEmpresas([]);
+            setWhatsappLeads([]);
             setPlatformAnnouncement(null);
             setState(createNeutralBlankTenantState());
             setSession(null);
@@ -1515,6 +1571,18 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       // Ignore
     }
   }, [empresas]);
+
+  useEffect(() => {
+    if (isFirebaseConfigured) return;
+    try {
+      localStorage.setItem(
+        WHATSAPP_LEADS_STORAGE_KEY,
+        JSON.stringify(whatsappLeads)
+      );
+    } catch {
+      // Ignore
+    }
+  }, [whatsappLeads]);
 
   useEffect(() => {
     if (isFirebaseConfigured) return;
@@ -3187,6 +3255,107 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
+  const createWhatsAppLead = useCallback(
+    async (
+      payload: CreateWhatsAppLeadPayload
+    ): Promise<WhatsAppLeadRecord | null> => {
+      const nomeLavaJato = payload.nomeLavaJato.trim().slice(0, 140);
+      const whatsapp = payload.whatsapp.trim().slice(0, 40);
+      const email = payload.email.trim().toLowerCase().slice(0, 140);
+      const rawCnpj = payload.cnpj ? payload.cnpj.trim().slice(0, 32) : '';
+
+      if (!nomeLavaJato || !whatsapp || !email) {
+        return null;
+      }
+
+      const nowIso = new Date().toISOString();
+      const leadId = `lead_${Date.now()}_${Math.random()
+        .toString(36)
+        .slice(2, 7)}`;
+
+      const lead: WhatsAppLeadRecord = {
+        id: leadId,
+        nomeLavaJato,
+        cnpj: rawCnpj ? rawCnpj : null,
+        whatsapp,
+        email,
+        plano: normalizeEmpresaPlan(payload.plano),
+        aceitouTermosPrivacidade: true,
+        dataAceite: nowIso,
+        origem: 'whatsapp_landing',
+        statusLead: 'aguardando',
+        criadoEm: nowIso,
+      };
+
+      setWhatsappLeads((prev) => [lead, ...prev]);
+
+      if (isFirebaseConfigured) {
+        try {
+          await createWhatsAppLeadInFirestore(lead);
+        } catch {
+          // Tratamento não-bloqueante para nunca impedir a abertura do WhatsApp
+        }
+      }
+
+      return lead;
+    },
+    []
+  );
+
+  const updateWhatsAppLeadStatus = useCallback(
+    async (
+      leadId: string,
+      statusLead: WhatsAppLeadStatus,
+      options?: { empresaConvertidaId?: string; silent?: boolean }
+    ) => {
+      if (!isSuperAdmin || mustChangePassword || !leadId) return;
+      const nowIso = new Date().toISOString();
+      setWhatsappLeads((prev) =>
+        prev.map((item) =>
+          item.id === leadId
+            ? {
+                ...item,
+                statusLead,
+                atualizadoEm: nowIso,
+                empresaConvertidaId:
+                  options?.empresaConvertidaId || item.empresaConvertidaId,
+              }
+            : item
+        )
+      );
+      if (isFirebaseConfigured) {
+        await updateWhatsAppLeadStatusInFirestore(leadId, {
+          statusLead,
+          atualizadoEm: nowIso,
+          empresaConvertidaId: options?.empresaConvertidaId,
+        });
+      }
+      if (!options?.silent) {
+        showToast(
+          statusLead === 'em_andamento'
+            ? 'Lead marcado como contatado / em andamento.'
+            : statusLead === 'convertido'
+            ? 'Lead convertido em empresa cadastrada!'
+            : 'Lead retornado para aguardando.',
+          'info'
+        );
+      }
+    },
+    [isSuperAdmin, mustChangePassword, showToast]
+  );
+
+  const deleteWhatsAppLead = useCallback(
+    async (leadId: string) => {
+      if (!isSuperAdmin || mustChangePassword || !leadId) return;
+      setWhatsappLeads((prev) => prev.filter((item) => item.id !== leadId));
+      if (isFirebaseConfigured) {
+        await deleteWhatsAppLeadFromFirestore(leadId);
+      }
+      showToast('Solicitação removida da fila de aguardando.', 'info');
+    },
+    [isSuperAdmin, mustChangePassword, showToast]
+  );
+
   const logout = useCallback(async () => {
     if (isFirebaseConfigured && auth) {
       await signOut(auth).catch(() => {});
@@ -3198,6 +3367,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     setCloudPlatformUsuarios([]);
     if (isFirebaseConfigured) {
       setEmpresas([]);
+      setWhatsappLeads([]);
       setPlatformAnnouncement(null);
       setSuperAdminCompany(createSuperAdminCompanySeed());
       purgeCloudTenantLocalStorage();
@@ -5452,6 +5622,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       value={{
         state,
         empresas,
+        whatsappLeads,
         platformUsuarios,
         platformAnnouncement,
         superAdminCompany,
@@ -5496,6 +5667,9 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         savePlatformAnnouncement,
         saveSuperAdminProfileAndCompany,
         cleanupTestEnvironment,
+        createWhatsAppLead,
+        updateWhatsAppLeadStatus,
+        deleteWhatsAppLead,
         logout,
         updateOwnProfile,
         changeOwnPassword,

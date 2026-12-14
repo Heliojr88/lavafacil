@@ -38,6 +38,7 @@ import { NotFoundPage } from './components/NotFoundPage';
 import { ProUpgradeGate } from './components/ProUpgradeGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SEED_EMPRESA_A_ID } from './data/seedData';
+import { verifyMercadoPagoPayment } from './services/mercadopagoClient';
 import { isEmpresaExpired } from './utils/plans';
 import {
   APP_ROUTES,
@@ -87,6 +88,7 @@ function LavaFacilShell() {
     theme,
     toggleTheme,
     toast,
+    showToast,
     dismissToast,
     resetDemoData,
     cloudStatus,
@@ -106,6 +108,7 @@ function LavaFacilShell() {
     normalizePathname(window.location.pathname)
   );
   const wasAuthenticatedRef = useRef<boolean>(Boolean(currentUser));
+  const handledMpReturnRef = useRef<string | null>(null);
 
   const navigateTo = useCallback((path: string) => {
     const normalized = normalizePathname(path);
@@ -130,6 +133,120 @@ function LavaFacilShell() {
     setConfirmReset(false);
     setDismissedAnnouncementAt(null);
   }, [currentUser?.id, currentUser?.empresaId]);
+
+  useEffect(() => {
+    const search = window.location.search;
+    if (!search) return;
+    const params = new URLSearchParams(search);
+    const mpStatus = params.get('mp_status') || params.get('status') || '';
+    const paymentId =
+      params.get('payment_id') || params.get('collection_id') || '';
+    const queryEmpresaId = params.get('empresaId') || '';
+
+    if (!mpStatus && !paymentId) return;
+
+    const targetEmpresaId =
+      queryEmpresaId ||
+      (currentUser && currentUser.role !== 'super_admin'
+        ? currentUser.empresaId
+        : '');
+
+    const cleanUrl = () => {
+      const cleaned = new URL(window.location.href);
+      [
+        'mp_status',
+        'empresaId',
+        'plan',
+        'collection_id',
+        'collection_status',
+        'payment_id',
+        'status',
+        'external_reference',
+        'payment_type',
+        'merchant_order_id',
+        'preference_id',
+        'site_id',
+        'processing_mode',
+        'merchant_account_id',
+      ].forEach((k) => cleaned.searchParams.delete(k));
+      const nextUrl = `${cleaned.pathname}${cleaned.search}${cleaned.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    };
+
+    if (!currentUser) {
+      if (handledMpReturnRef.current === 'anon') return;
+      handledMpReturnRef.current = 'anon';
+      if (mpStatus === 'success') {
+        showToast(
+          'Pagamento concluído! Faça login para acessar o painel liberado.',
+          'success'
+        );
+      } else if (mpStatus === 'pending') {
+        showToast(
+          'Pagamento pendente no Mercado Pago. Assim que compensar, seu acesso será liberado.',
+          'info'
+        );
+      } else if (mpStatus === 'failure') {
+        showToast(
+          'O pagamento no Mercado Pago não foi concluído.',
+          'warning'
+        );
+      }
+      return;
+    }
+
+    const canVerify =
+      Boolean(targetEmpresaId) &&
+      firebaseConfigured &&
+      (currentUser.role === 'super_admin' ||
+        (currentUser.role === 'admin' &&
+          currentUser.empresaId === targetEmpresaId));
+
+    const dedupeKey = `${currentUser.id}:${targetEmpresaId}:${paymentId}:${mpStatus}`;
+    if (handledMpReturnRef.current === dedupeKey) return;
+    handledMpReturnRef.current = dedupeKey;
+
+    if (!canVerify) {
+      cleanUrl();
+      return;
+    }
+
+    if (mpStatus === 'failure') {
+      showToast(
+        'Pagamento não concluído no Mercado Pago. Tente novamente quando quiser.',
+        'warning'
+      );
+      cleanUrl();
+      return;
+    }
+
+    void verifyMercadoPagoPayment({
+      empresaId: targetEmpresaId,
+      ...(paymentId ? { paymentId } : {}),
+    })
+      .then((res) => {
+        if (res.status === 'approved') {
+          showToast(res.message || 'Pagamento aprovado! Plano liberado.');
+        } else {
+          showToast(
+            res.message ||
+              'Pagamento em processamento no Mercado Pago. A liberação ocorre automaticamente.',
+            'info'
+          );
+        }
+      })
+      .catch(() => {
+        if (mpStatus === 'pending') {
+          showToast(
+            'Pagamento Pix/Boleto aguardando confirmação do Mercado Pago.',
+            'info'
+          );
+        }
+      })
+      .finally(() => {
+        cleanUrl();
+      });
+  }, [currentUser, firebaseConfigured, showToast]);
 
   useEffect(() => {
     const route = resolveAppRoute(currentPath);

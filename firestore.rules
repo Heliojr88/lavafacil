@@ -402,6 +402,31 @@ service cloud.firestore {
         && isOptStr(data, 'updatedBy', 120);
     }
 
+    function isValidLeadWhatsapp(data) {
+      return data.keys().hasAll([
+        'id', 'nomeLavaJato', 'cnpj', 'whatsapp', 'email', 'plano',
+        'aceitouTermosPrivacidade', 'dataAceite', 'origem', 'statusLead', 'criadoEm'
+      ])
+        && data.keys().hasOnly([
+          'id', 'nomeLavaJato', 'cnpj', 'whatsapp', 'email', 'plano',
+          'aceitouTermosPrivacidade', 'dataAceite', 'origem', 'statusLead', 'criadoEm',
+          'atualizadoEm', 'empresaConvertidaId'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyStr(data.nomeLavaJato, 140)
+        && (data.cnpj == null || (data.cnpj is string && data.cnpj.size() <= 32))
+        && isNonEmptyStr(data.whatsapp, 40)
+        && isNonEmptyStr(data.email, 140)
+        && data.plano in ['patio_organizado', 'gestao_total']
+        && data.aceitouTermosPrivacidade == true
+        && isNonEmptyStr(data.dataAceite, 64)
+        && data.origem == 'whatsapp_landing'
+        && data.statusLead in ['aguardando', 'em_andamento', 'convertido']
+        && isNonEmptyStr(data.criadoEm, 64)
+        && isOptStr(data, 'atualizadoEm', 64)
+        && (!('empresaConvertidaId' in data) || isValidId(data.empresaConvertidaId));
+    }
+
     // Documento de teste de conectividade inicial (somente leitura)
     match /test/connection {
       allow get: if true;
@@ -780,6 +805,39 @@ service cloud.firestore {
         )
       );
       allow delete: if isSuperAdmin() && isValidId(configId);
+    }
+
+    // Solicitações comerciais enviadas via WhatsApp na Landing Page
+    // Criação pública controlada (somente campos permitidos do lead); leitura/gestão restritas ao Super Admin
+    match /leads_whatsapp/{leadId} {
+      allow get: if isValidId(leadId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(leadId)
+        && isValidLeadWhatsapp(incoming())
+        && incoming().id == leadId
+        && incoming().statusLead == 'aguardando'
+        && !('atualizadoEm' in incoming())
+        && !('empresaConvertidaId' in incoming());
+      allow update: if isValidId(leadId)
+        && isSuperAdmin()
+        && isValidLeadWhatsapp(incoming())
+        && incoming().id == existing().id
+        && incoming().criadoEm == existing().criadoEm
+        && incoming().origem == existing().origem
+        && incoming().aceitouTermosPrivacidade == existing().aceitouTermosPrivacidade
+        && incoming().dataAceite == existing().dataAceite
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'statusLead', 'atualizadoEm', 'empresaConvertidaId'
+        ]);
+      allow delete: if isValidId(leadId) && isSuperAdmin();
+    }
+
+    // Registro idempotente de pagamentos confirmados pelo Mercado Pago
+    // Escrita bloqueada no cliente (realizada exclusivamente pelo backend via Firebase Admin SDK após validar pagamento)
+    match /pagamentos_mp/{paymentId} {
+      allow get: if isValidId(paymentId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create, update, delete: if false;
     }
   }
 }

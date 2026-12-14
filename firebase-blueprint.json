@@ -241,6 +241,57 @@
         "updatedBy": { "type": "string", "maxLength": 120 }
       },
       "required": ["id", "cnpj", "razaoSocial", "nomeFantasia", "responsavelNome", "responsavelCpf", "responsavelEmail", "responsavelTelefone", "updatedAt"]
+    },
+    "LeadWhatsapp": {
+      "title": "LeadWhatsapp",
+      "description": "Solicitações comerciais enviadas pelo botão de WhatsApp na página inicial antes da ativação manual pelo Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "nomeLavaJato": { "type": "string", "maxLength": 140 },
+        "cnpj": { "type": "string", "maxLength": 32 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 140 },
+        "plano": { "type": "string", "enum": ["patio_organizado", "gestao_total"] },
+        "aceitouTermosPrivacidade": { "type": "boolean" },
+        "dataAceite": { "type": "string", "maxLength": 64 },
+        "origem": { "type": "string", "enum": ["whatsapp_landing"] },
+        "statusLead": { "type": "string", "enum": ["aguardando", "em_andamento", "convertido"] },
+        "criadoEm": { "type": "string", "maxLength": 64 },
+        "atualizadoEm": { "type": "string", "maxLength": 64 },
+        "empresaConvertidaId": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "id",
+        "nomeLavaJato",
+        "cnpj",
+        "whatsapp",
+        "email",
+        "plano",
+        "aceitouTermosPrivacidade",
+        "dataAceite",
+        "origem",
+        "statusLead",
+        "criadoEm"
+      ]
+    },
+    "PagamentoMercadoPago": {
+      "title": "PagamentoMercadoPago",
+      "description": "Registro idempotente de pagamentos confirmados pelo Mercado Pago Checkout Pro, gravado exclusivamente pelo backend.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "mpPaymentId": { "type": "string", "maxLength": 64 },
+        "empresaId": { "type": "string", "maxLength": 128 },
+        "plan": { "type": "string", "enum": ["patio_organizado", "gestao_total"] },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "maxLength": 40 },
+        "method": { "type": "string", "enum": ["pix", "cartao_credito", "boleto", "manual", ""] },
+        "processed": { "type": "boolean" },
+        "newDueDate": { "type": "string", "maxLength": 32 },
+        "processedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "mpPaymentId", "empresaId", "plan", "amount", "status", "processed", "processedAt"]
     }
   },
   "firestore": {
@@ -279,6 +330,14 @@
     "/plataforma_config/{configId}": {
       "schema": { "$ref": "#/entities/PlataformaConfig" },
       "description": "Comunicado global e perfil da operadora gerenciados pelo Super Admin."
+    },
+    "/leads_whatsapp/{leadId}": {
+      "schema": { "$ref": "#/entities/LeadWhatsapp" },
+      "description": "Leads comerciais enviados via WhatsApp na Landing Page para atendimento na fila Aguardando do Super Admin."
+    },
+    "/pagamentos_mp/{paymentId}": {
+      "schema": { "$ref": "#/entities/PagamentoMercadoPago" },
+      "description": "Ledger idempotente de pagamentos Mercado Pago processados via servidor/webhook."
     }
   }
 }

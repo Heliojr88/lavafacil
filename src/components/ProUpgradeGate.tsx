@@ -1,6 +1,21 @@
-import React from 'react';
-import { CheckCircle2, Crown, Lock, MessageCircle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  CreditCard,
+  Crown,
+  ExternalLink,
+  Loader2,
+  Lock,
+  MessageCircle,
+  RefreshCw,
+} from 'lucide-react';
 import { useLavaFacil } from '../context/LavaFacilContext';
+import {
+  createMercadoPagoCheckout,
+  CreateMercadoPagoCheckoutResponse,
+  fetchMercadoPagoStatus,
+  verifyMercadoPagoPayment,
+} from '../services/mercadopagoClient';
 import { buildUpgradeWhatsAppUrl } from '../utils/plans';
 
 interface ProUpgradeGateProps {
@@ -21,13 +36,93 @@ export function ProUpgradeGate({
   compact = false,
   onClose,
 }: ProUpgradeGateProps) {
-  const { activeEmpresa, currentUser } = useLavaFacil();
+  const { activeEmpresa, currentUser, firebaseConfigured, showToast } =
+    useLavaFacil();
+
+  const [mpConfigured, setMpConfigured] = useState<boolean | null>(null);
+  const [mpSandbox, setMpSandbox] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [checkout, setCheckout] =
+    useState<CreateMercadoPagoCheckoutResponse | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    let mounted = true;
+    void fetchMercadoPagoStatus()
+      .then((res) => {
+        if (!mounted) return;
+        setMpConfigured(res.configured);
+        setMpSandbox(res.sandbox);
+      })
+      .catch(() => {
+        if (mounted) setMpConfigured(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const canCheckout =
+    currentUser?.role === 'admin' &&
+    Boolean(activeEmpresa?.id) &&
+    firebaseConfigured;
 
   const whatsappUrl = buildUpgradeWhatsAppUrl({
     empresaName: activeEmpresa?.nomeFantasia,
     userName: currentUser?.name,
     featureName,
   });
+
+  const handleStartUpgradeCheckout = async () => {
+    if (!activeEmpresa?.id || creating) return;
+    setErrorMsg('');
+    setCreating(true);
+    try {
+      const res = await createMercadoPagoCheckout({
+        empresaId: activeEmpresa.id,
+        planId: 'gestao_total',
+      });
+      setCheckout(res);
+      showToast('Checkout Gestão Total Pro pronto!');
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível gerar o checkout do plano Pro.';
+      setErrorMsg(msg);
+      showToast(msg, 'warning');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleVerifyUpgrade = async () => {
+    if (!activeEmpresa?.id || verifying) return;
+    setErrorMsg('');
+    setVerifying(true);
+    try {
+      const res = await verifyMercadoPagoPayment({
+        empresaId: activeEmpresa.id,
+      });
+      if (res.status === 'approved') {
+        showToast('Upgrade para Gestão Total Pro confirmado!');
+        onClose?.();
+      } else {
+        setErrorMsg(res.message);
+        showToast(res.message, 'info');
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível confirmar o pagamento no momento.';
+      setErrorMsg(msg);
+      showToast(msg, 'warning');
+    } finally {
+      setVerifying(false);
+    }
+  };
 
   return (
     <div
@@ -87,12 +182,86 @@ export function ProUpgradeGate({
         </ul>
       </div>
 
-      <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+      {canCheckout && mpConfigured !== false && (
+        <div className="mt-4 space-y-2 rounded-xl border border-primary/30 bg-primary/5 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-foreground">
+              Ativação automática via Mercado Pago (Pix, Boleto ou Cartão)
+            </span>
+            {mpConfigured && mpSandbox && (
+              <span className="rounded border border-accent/40 bg-accent/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-accent">
+                Sandbox
+              </span>
+            )}
+          </div>
+
+          {!checkout ? (
+            <button
+              type="button"
+              disabled={creating}
+              onClick={() => {
+                void handleStartUpgradeCheckout();
+              }}
+              className="btn-electric flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold disabled:opacity-60"
+            >
+              {creating ? (
+                <Loader2 className="h-4.5 w-4.5 animate-spin" />
+              ) : (
+                <CreditCard className="h-4.5 w-4.5" />
+              )}
+              <span>
+                {creating
+                  ? 'Gerando Checkout Pro...'
+                  : 'Assinar Gestão Total Pro — R$ 79,90/mês'}
+              </span>
+            </button>
+          ) : (
+            <div className="space-y-2">
+              <a
+                href={checkout.checkoutUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-extrabold text-white transition-colors hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950"
+              >
+                <ExternalLink className="h-4 w-4" />
+                <span>Pagar R$ 79,90 no Checkout Pro</span>
+              </a>
+              <button
+                type="button"
+                disabled={verifying}
+                onClick={() => {
+                  void handleVerifyUpgrade();
+                }}
+                className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-60"
+              >
+                {verifying ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {verifying
+                    ? 'Consultando pagamento...'
+                    : 'Já paguei · Liberar recursos Pro'}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {errorMsg && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">
+              {errorMsg}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="mt-4 flex flex-col gap-2 sm:flex-row">
         <a
           href={whatsappUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="btn-luxury-primary flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl px-5 text-sm"
+          className="btn-luxury-primary flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl px-5 text-sm"
         >
           <MessageCircle className="h-4.5 w-4.5" />
           <span>Solicitar Upgrade no WhatsApp</span>
@@ -102,7 +271,7 @@ export function ProUpgradeGate({
           <button
             type="button"
             onClick={onClose}
-            className="flex min-h-[48px] items-center justify-center rounded-xl border border-border bg-surface/70 px-4 text-sm font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-surface"
+            className="flex min-h-[46px] items-center justify-center rounded-xl border border-border bg-surface/70 px-4 text-sm font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-surface"
           >
             Fechar
           </button>
