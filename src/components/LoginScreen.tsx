@@ -12,7 +12,9 @@ import {
   EyeOff,
   KeyRound,
   Lock,
+  Mail,
   Moon,
+  RefreshCw,
   ShieldCheck,
   Sun,
   User,
@@ -35,8 +37,13 @@ export function LoginScreen({ onBackToLanding, onNavigate }: LoginScreenProps) {
     theme,
     toggleTheme,
     login,
+    loginWithGoogle,
+    verifyPendingSuperAdminEmail,
+    resendVerificationEmail,
+    requestPasswordReset,
     showToast,
     cloudStatus,
+    firebaseConfigured,
     isInitialLoading,
   } = useLavaFacil();
 
@@ -46,24 +53,76 @@ export function LoginScreen({ onBackToLanding, onNavigate }: LoginScreenProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<
+    string | null
+  >(null);
+  const [isVerifyingEmail, setIsVerifyingEmail] = useState(false);
 
   // Forgot password modal
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotUser, setForgotUser] = useState('');
   const [forgotSent, setForgotSent] = useState(false);
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotError, setForgotError] = useState('');
+  const [forgotSentEmail, setForgotSentEmail] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
     setErrorMsg('');
+    setPendingVerificationEmail(null);
     setIsSubmitting(true);
     try {
       const result = await login(identifier, password);
+      if (!result.ok) {
+        if (result.needsEmailVerification && result.verificationEmail) {
+          setPendingVerificationEmail(result.verificationEmail);
+        }
+        if (result.error) {
+          setErrorMsg(result.error);
+        }
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    if (isGoogleSubmitting || isSubmitting) return;
+    setErrorMsg('');
+    setPendingVerificationEmail(null);
+    setIsGoogleSubmitting(true);
+    try {
+      const result = await loginWithGoogle();
       if (!result.ok && result.error) {
         setErrorMsg(result.error);
       }
     } finally {
-      setIsSubmitting(false);
+      setIsGoogleSubmitting(false);
+    }
+  };
+
+  const handleConfirmEmailVerification = async () => {
+    if (isVerifyingEmail) return;
+    setErrorMsg('');
+    setIsVerifyingEmail(true);
+    try {
+      const res = await verifyPendingSuperAdminEmail();
+      if (res.ok) {
+        setPendingVerificationEmail(null);
+      } else if (res.error) {
+        setErrorMsg(res.error);
+      }
+    } finally {
+      setIsVerifyingEmail(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    const res = await resendVerificationEmail();
+    if (!res.ok && res.error) {
+      setErrorMsg(res.error);
     }
   };
 
@@ -71,22 +130,45 @@ export function LoginScreen({ onBackToLanding, onNavigate }: LoginScreenProps) {
     setIdentifier(user);
     setPassword(pass);
     setErrorMsg('');
+    setPendingVerificationEmail(null);
     showToast(`Dados de ${label} preenchidos. Toque em Entrar!`, 'info');
   };
 
-  const handleForgotSubmit = (e: React.FormEvent) => {
+  const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (forgotLoading) return;
     if (!forgotUser.trim()) {
       showToast('Informe seu usuário ou e-mail.', 'warning');
       return;
     }
-    setForgotSent(true);
+    setForgotError('');
+    setForgotLoading(true);
+    try {
+      const res = await requestPasswordReset(forgotUser);
+      if (res.ok && res.sentTo) {
+        setForgotSentEmail(res.sentTo);
+        setForgotSent(true);
+        return;
+      }
+      if (res.isInternalUsername || !firebaseConfigured) {
+        setForgotSentEmail(null);
+        setForgotSent(true);
+        return;
+      }
+      if (res.error) {
+        setForgotError(res.error);
+      }
+    } finally {
+      setForgotLoading(false);
+    }
   };
 
   const closeForgotModal = () => {
     setForgotOpen(false);
     setForgotUser('');
     setForgotSent(false);
+    setForgotError('');
+    setForgotSentEmail(null);
   };
 
   return (
@@ -289,11 +371,88 @@ export function LoginScreen({ onBackToLanding, onNavigate }: LoginScreenProps) {
 
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isGoogleSubmitting}
                   className="btn-electric flex min-h-[52px] w-full items-center justify-center rounded-xl px-5 text-base disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isSubmitting ? 'Entrando...' : 'Entrar no Sistema'}
                 </button>
+
+                {pendingVerificationEmail && (
+                  <div className="space-y-3 rounded-xl border border-primary/35 bg-primary/10 p-3.5 text-xs text-foreground">
+                    <div className="flex items-start gap-2">
+                      <Mail className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                      <div>
+                        <p className="font-bold">
+                          Confirmação pendente em {pendingVerificationEmail}
+                        </p>
+                        <p className="mt-0.5 text-muted-foreground">
+                          Abra sua caixa de entrada e clique no link de verificação enviado para liberar o painel. Ou entre direto pelo Google abaixo.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={isVerifyingEmail}
+                        onClick={() => void handleConfirmEmailVerification()}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-bold text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-60"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${isVerifyingEmail ? 'animate-spin' : ''}`}
+                        />
+                        <span>
+                          {isVerifyingEmail
+                            ? 'Verificando...'
+                            : 'Já confirmei no e-mail — Entrar'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleResendVerification()}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-foreground hover:border-primary/40"
+                      >
+                        Reenviar confirmação
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {firebaseConfigured && (
+                  <div className="space-y-3 pt-1">
+                    <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span className="h-px flex-1 bg-border" />
+                      <span>ou</span>
+                      <span className="h-px flex-1 bg-border" />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isGoogleSubmitting || isSubmitting}
+                      onClick={() => void handleGoogleLogin()}
+                      className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl border border-border bg-surface/80 px-4 text-sm font-bold text-foreground transition-colors hover:border-primary/45 hover:bg-surface disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-4.5 w-4.5 shrink-0"
+                        aria-hidden="true"
+                      >
+                        <path
+                          fill="#EA4335"
+                          d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.5 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"
+                        />
+                        <path
+                          fill="#4285F4"
+                          d="M20.9 10.7H12v3.4h5.1c-.4 1.6-1.9 3.9-5.1 3.9-3.1 0-5.6-2.5-5.6-5.7s2.5-5.7 5.6-5.7c1.8 0 3 .7 3.7 1.4l2.4-2.3C16.5 4.2 14.4 3.3 12 3.3c-4.8 0-8.7 3.9-8.7 8.7s3.9 8.7 8.7 8.7c5 0 8.9-3.5 8.9-8.5 0-.6 0-1.1-.1-1.5z"
+                          opacity="0.15"
+                        />
+                      </svg>
+                      <span>
+                        {isGoogleSubmitting
+                          ? 'Conectando com Google...'
+                          : 'Entrar com Google (Super Admin / Conta Google)'}
+                      </span>
+                    </button>
+                  </div>
+                )}
               </form>
             )}
           </div>
@@ -453,13 +612,22 @@ export function LoginScreen({ onBackToLanding, onNavigate }: LoginScreenProps) {
         open={forgotOpen}
         onClose={closeForgotModal}
         title="Recuperar Senha"
-        subtitle="Orientação para redefinição do seu acesso"
+        subtitle="Envie um link de redefinição para seu e-mail ou veja orientações"
       >
         {!forgotSent ? (
           <form onSubmit={handleForgotSubmit} className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Informe seu usuário ou e-mail cadastrado para ver como redefinir sua senha com segurança.
+              Informe seu e-mail (ex.: Super Admin ou proprietário) para receber o link de redefinição de senha, ou digite seu usuário interno.
             </p>
+            {forgotError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2.5 text-xs font-medium text-rose-200"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                <span>{forgotError}</span>
+              </div>
+            )}
             <div>
               <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Usuário ou e-mail *
@@ -469,19 +637,43 @@ export function LoginScreen({ onBackToLanding, onNavigate }: LoginScreenProps) {
                 required
                 autoFocus
                 value={forgotUser}
-                onChange={(e) => setForgotUser(e.target.value)}
-                placeholder="Ex: joao ou carlos"
+                onChange={(e) => {
+                  setForgotUser(e.target.value);
+                  setForgotError('');
+                }}
+                placeholder="Ex: hjdf1988@gmail.com ou joao"
                 className="luxury-input min-h-[48px] w-full rounded-xl px-4 text-base"
               />
             </div>
 
             <button
               type="submit"
-              className="btn-electric flex min-h-[50px] w-full items-center justify-center rounded-xl px-4 text-sm"
+              disabled={forgotLoading}
+              className="btn-electric flex min-h-[50px] w-full items-center justify-center rounded-xl px-4 text-sm disabled:opacity-60"
             >
-              Ver Instruções de Redefinição
+              {forgotLoading ? 'Enviando...' : 'Recuperar / Redefinir Senha'}
             </button>
           </form>
+        ) : forgotSentEmail ? (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/12 p-4 text-foreground">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+              <div className="space-y-1.5 text-sm">
+                <p className="font-bold">Link enviado para {forgotSentEmail}</p>
+                <p className="text-muted-foreground">
+                  Confira sua caixa de entrada e a pasta de spam para definir uma nova senha e acessar o painel.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={closeForgotModal}
+              className="btn-electric flex min-h-[48px] w-full items-center justify-center rounded-xl text-sm"
+            >
+              Voltar para o Login
+            </button>
+          </div>
         ) : (
           <div className="space-y-4">
             <div className="flex items-start gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/12 p-4 text-foreground">

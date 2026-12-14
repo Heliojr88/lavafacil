@@ -245,8 +245,8 @@ export function createEmptyTenantState(
       number: '',
       complement: '',
       neighborhood: '',
-      city: '',
-      state: '',
+      city: empresa.cidade || '',
+      state: empresa.uf || '',
     },
     paymentFees: {
       ...DEFAULT_PAYMENT_FEES,

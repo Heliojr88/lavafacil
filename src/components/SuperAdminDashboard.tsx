@@ -14,14 +14,19 @@ import {
   DollarSign,
   Download,
   Droplets,
+  Eye,
+  EyeOff,
   History,
   KeyRound,
+  Lock,
   LogOut,
   Mail,
+  MapPin,
   Megaphone,
   MessageCircle,
   Moon,
   Phone,
+  Plus,
   RotateCcw,
   Save,
   Search,
@@ -33,7 +38,10 @@ import {
   Users,
   Wrench,
 } from 'lucide-react';
-import { useLavaFacil } from '../context/LavaFacilContext';
+import {
+  InitialBillingStatus,
+  useLavaFacil,
+} from '../context/LavaFacilContext';
 import {
   AssinaturaGateway,
   AssinaturaMetodo,
@@ -43,6 +51,11 @@ import {
   EmpresaStatus,
   SuperAdminCompanyProfile,
 } from '../types/lavafacil';
+import {
+  BRAZIL_STATES,
+  formatCpfOrCnpjMask,
+  formatPhoneMask,
+} from '../data/fipeCatalog';
 import {
   ASSINATURA_GATEWAY_OPTIONS,
   ASSINATURA_METODO_OPTIONS,
@@ -225,6 +238,7 @@ export function SuperAdminDashboard() {
     theme,
     toggleTheme,
     showToast,
+    createEmpresaBySuperAdmin,
     approveEmpresa,
     blockEmpresa,
     reactivateEmpresa,
@@ -236,6 +250,8 @@ export function SuperAdminDashboard() {
     savePlatformAnnouncement,
     saveSuperAdminProfileAndCompany,
     cleanupTestEnvironment,
+    changeOwnPassword,
+    hasPasswordAuthProvider,
     firebaseConfigured,
     logout,
   } = useLavaFacil();
@@ -272,6 +288,13 @@ export function SuperAdminDashboard() {
   const [companyFormError, setCompanyFormError] = useState('');
   const [savingCompany, setSavingCompany] = useState(false);
 
+  // Alteração / vinculação de senha do Super Admin
+  const [superCurrentPassword, setSuperCurrentPassword] = useState('');
+  const [superNewPassword, setSuperNewPassword] = useState('');
+  const [superConfirmPassword, setSuperConfirmPassword] = useState('');
+  const [superPassError, setSuperPassError] = useState('');
+  const [savingSuperPass, setSavingSuperPass] = useState(false);
+
   // Modal de Detalhes, Assinatura e Suporte da Empresa
   const [supportEmpresaId, setSupportEmpresaId] = useState<string | null>(null);
   const [detailNomeFantasia, setDetailNomeFantasia] = useState('');
@@ -304,6 +327,37 @@ export function SuperAdminDashboard() {
   const [cleanupRunning, setCleanupRunning] = useState(false);
   const [cleanupResult, setCleanupResult] =
     useState<ProductionCleanupResult | null>(null);
+
+  // Modal de Cadastro Manual de Nova Empresa (Tenant + Proprietário)
+  const [newEmpresaModalOpen, setNewEmpresaModalOpen] = useState(false);
+  const [newNomeFantasia, setNewNomeFantasia] = useState('');
+  const [newCnpjCpf, setNewCnpjCpf] = useState('');
+  const [newTelefone, setNewTelefone] = useState('');
+  const [newCidade, setNewCidade] = useState('');
+  const [newUf, setNewUf] = useState('');
+  const [newPlano, setNewPlano] = useState<EmpresaPlan>('gestao_total');
+  const [newStatusInicial, setNewStatusInicial] = useState<
+    'ativo' | 'aguardando_aprovacao'
+  >('ativo');
+  const [newCobrancaInicial, setNewCobrancaInicial] =
+    useState<InitialBillingStatus>('pago');
+  const [newDueDate, setNewDueDate] = useState(() =>
+    computeRenewedDueDateYmd(null, 30)
+  );
+  const [newNomeDono, setNewNomeDono] = useState('');
+  const [newUsuarioOuEmail, setNewUsuarioOuEmail] = useState('');
+  const [newSenhaProvisoria, setNewSenhaProvisoria] = useState('');
+  const [newShowSenha, setNewShowSenha] = useState(false);
+  const [newMustChangePassword, setNewMustChangePassword] = useState(true);
+  const [newEmpresaError, setNewEmpresaError] = useState('');
+  const [creatingEmpresa, setCreatingEmpresa] = useState(false);
+  const [createdSummary, setCreatedSummary] = useState<{
+    empresa: EmpresaRecord;
+    loginIdentifier: string;
+    tempPassword: string;
+    mustChangePassword: boolean;
+  } | null>(null);
+  const [copiedAccessData, setCopiedAccessData] = useState(false);
 
   const usersByEmpresa = useMemo(() => {
     const map = new Map<string, typeof platformUsuarios>();
@@ -359,7 +413,9 @@ export function SuperAdminDashboard() {
           emp.nomeDono.toLowerCase().includes(q) ||
           emp.cnpj.toLowerCase().includes(q) ||
           emp.email.toLowerCase().includes(q) ||
-          emp.telefone.toLowerCase().includes(q)
+          emp.telefone.toLowerCase().includes(q) ||
+          (emp.cidade || '').toLowerCase().includes(q) ||
+          (emp.uf || '').toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
@@ -498,7 +554,45 @@ export function SuperAdminDashboard() {
     setCompanyDraft(superAdminCompany);
     setCnaesTextDraft((superAdminCompany.cnaesSecundarios || []).join('\n'));
     setCompanyFormError('');
+    setSuperCurrentPassword('');
+    setSuperNewPassword('');
+    setSuperConfirmPassword('');
+    setSuperPassError('');
     setCompanyModalOpen(true);
+  };
+
+  const handleSaveSuperAdminPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingSuperPass) return;
+    setSuperPassError('');
+    if (superNewPassword.trim().length < 6) {
+      setSuperPassError('A nova senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+    if (superNewPassword !== superConfirmPassword) {
+      setSuperPassError('A confirmação de senha não confere.');
+      return;
+    }
+    if (hasPasswordAuthProvider && !superCurrentPassword) {
+      setSuperPassError('Informe sua senha atual.');
+      return;
+    }
+    setSavingSuperPass(true);
+    try {
+      const res = await changeOwnPassword(
+        hasPasswordAuthProvider ? superCurrentPassword : '',
+        superNewPassword
+      );
+      if (!res.ok && res.error) {
+        setSuperPassError(res.error);
+        return;
+      }
+      setSuperCurrentPassword('');
+      setSuperNewPassword('');
+      setSuperConfirmPassword('');
+    } finally {
+      setSavingSuperPass(false);
+    }
   };
 
   const handleSaveCompanyProfile = async (e: React.FormEvent) => {
@@ -594,6 +688,185 @@ export function SuperAdminDashboard() {
       setCleanupConfirmText('');
     } finally {
       setCleanupRunning(false);
+    }
+  };
+
+  const resetNewEmpresaForm = () => {
+    setNewNomeFantasia('');
+    setNewCnpjCpf('');
+    setNewTelefone('');
+    setNewCidade('');
+    setNewUf('');
+    setNewPlano('gestao_total');
+    setNewStatusInicial('ativo');
+    setNewCobrancaInicial('pago');
+    setNewDueDate(computeRenewedDueDateYmd(null, 30));
+    setNewNomeDono('');
+    setNewUsuarioOuEmail('');
+    setNewSenhaProvisoria('');
+    setNewShowSenha(false);
+    setNewMustChangePassword(true);
+    setNewEmpresaError('');
+    setCreatedSummary(null);
+    setCopiedAccessData(false);
+  };
+
+  const openNewEmpresaModal = () => {
+    resetNewEmpresaForm();
+    setNewEmpresaModalOpen(true);
+  };
+
+  const handleStatusInicialChange = (
+    nextStatus: 'ativo' | 'aguardando_aprovacao'
+  ) => {
+    setNewStatusInicial(nextStatus);
+    if (nextStatus === 'ativo') {
+      if (newCobrancaInicial !== 'isento' && !newDueDate) {
+        setNewDueDate(computeRenewedDueDateYmd(null, 30));
+      }
+    }
+  };
+
+  const handleCobrancaInicialChange = (nextCobranca: InitialBillingStatus) => {
+    setNewCobrancaInicial(nextCobranca);
+    if (nextCobranca === 'isento') {
+      setNewDueDate('');
+    } else if (!newDueDate) {
+      setNewDueDate(computeRenewedDueDateYmd(null, 30));
+    }
+  };
+
+  const handleCreateEmpresaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (creatingEmpresa) return;
+    setNewEmpresaError('');
+
+    if (!newNomeFantasia.trim()) {
+      setNewEmpresaError('Informe o nome do Lava-Jato / Estética Automotiva.');
+      return;
+    }
+    if (newTelefone.replace(/\D/g, '').length < 10) {
+      setNewEmpresaError('Informe um telefone / WhatsApp comercial válido com DDD.');
+      return;
+    }
+    if (!newNomeDono.trim()) {
+      setNewEmpresaError('Informe o nome completo do proprietário / responsável.');
+      return;
+    }
+    if (!newUsuarioOuEmail.trim()) {
+      setNewEmpresaError('Informe o e-mail ou usuário de login do proprietário.');
+      return;
+    }
+    if (!newSenhaProvisoria || newSenhaProvisoria.trim().length < 6) {
+      setNewEmpresaError('A senha inicial provisória deve ter no mínimo 6 caracteres.');
+      return;
+    }
+    if (
+      newStatusInicial === 'ativo' &&
+      newCobrancaInicial !== 'isento' &&
+      !/^\d{4}-\d{2}-\d{2}$/.test(newDueDate.trim())
+    ) {
+      setNewEmpresaError('Informe uma data de vencimento inicial válida.');
+      return;
+    }
+
+    setCreatingEmpresa(true);
+    try {
+      const capturedTempPassword = newSenhaProvisoria;
+      const res = await createEmpresaBySuperAdmin({
+        nomeFantasia: newNomeFantasia,
+        cnpj: newCnpjCpf,
+        telefone: newTelefone,
+        cidade: newCidade,
+        uf: newUf,
+        plano: newPlano,
+        statusInicial: newStatusInicial,
+        dueDate:
+          newStatusInicial === 'ativo' && newCobrancaInicial === 'isento'
+            ? ''
+            : newDueDate,
+        cobrancaInicial:
+          newStatusInicial === 'ativo' ? newCobrancaInicial : 'pendente',
+        nomeDono: newNomeDono,
+        usuarioOuEmail: newUsuarioOuEmail,
+        senhaProvisoria: capturedTempPassword,
+        mustChangePassword: newMustChangePassword,
+      });
+
+      if (!res.ok || !res.empresa) {
+        setNewEmpresaError(
+          res.error || 'Não foi possível concluir o cadastro da empresa.'
+        );
+        return;
+      }
+
+      setCreatedSummary({
+        empresa: res.empresa,
+        loginIdentifier: res.loginIdentifier || newUsuarioOuEmail.trim(),
+        tempPassword: capturedTempPassword,
+        mustChangePassword: newMustChangePassword,
+      });
+      setNewSenhaProvisoria('');
+      setCopiedAccessData(false);
+    } finally {
+      setCreatingEmpresa(false);
+    }
+  };
+
+  const buildAccessWhatsAppMessage = (summaryInfo: {
+    empresa: EmpresaRecord;
+    loginIdentifier: string;
+    tempPassword: string;
+    mustChangePassword: boolean;
+  }): string => {
+    const loginUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/login`
+        : 'https://lavafacil.app/login';
+    const firstName =
+      summaryInfo.empresa.nomeDono.trim().split(' ')[0] || 'parceiro';
+    const planLabel = getEmpresaPlanTitle(summaryInfo.empresa.plano);
+    const statusNote =
+      summaryInfo.empresa.status === 'ativo'
+        ? 'Seu acesso já está liberado!'
+        : 'Seu cadastro está aguardando ativação e será liberado após confirmação.';
+    const dueLine =
+      summaryInfo.empresa.assinaturaStatusPagamento === 'isento'
+        ? 'Cobrança: Isento'
+        : summaryInfo.empresa.assinaturaProximoVencimento ||
+          summaryInfo.empresa.dueDate
+        ? `Vencimento: ${formatDueDatePtBr(
+            summaryInfo.empresa.assinaturaProximoVencimento ||
+              summaryInfo.empresa.dueDate
+          )}`
+        : '';
+    const pwNotice = summaryInfo.mustChangePassword
+      ? '\n*Importante:* No primeiro acesso, o sistema solicitará a criação de uma nova senha pessoal.'
+      : '';
+
+    return `Olá, ${firstName}! Seja bem-vindo(a) ao *LavaFácil*!
+
+O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${statusNote}
+
+🔗 *Link de acesso:* ${loginUrl}
+👤 *Usuário / E-mail:* ${summaryInfo.loginIdentifier}
+🔑 *Senha provisória:* ${summaryInfo.tempPassword}${
+      dueLine ? `\n📅 ${dueLine}` : ''
+    }${pwNotice}`;
+  };
+
+  const handleCopyAccessData = async () => {
+    if (!createdSummary) return;
+    const message = buildAccessWhatsAppMessage(createdSummary);
+    try {
+      await navigator.clipboard.writeText(message);
+      setCopiedAccessData(true);
+      showToast('Dados de acesso copiados para WhatsApp!');
+      window.setTimeout(() => {
+        setCopiedAccessData(false);
+      }, 3000);
+    } catch {
+      showToast('Não foi possível copiar automaticamente.', 'warning');
     }
   };
 
@@ -730,10 +1003,12 @@ export function SuperAdminDashboard() {
               onClick={openCleanupModal}
               aria-label="Limpeza e Produção"
               title="Limpar dados de teste para produção"
-              className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border bg-surface/80 px-3 text-xs font-bold whitespace-nowrap text-foreground transition-colors hover:border-amber-500/45 hover:bg-surface"
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-bold whitespace-nowrap text-amber-800 transition-colors hover:border-amber-500/70 hover:bg-amber-500/20 dark:text-amber-300"
             >
-              <Database className="h-4 w-4 text-amber-500" />
-              <span className="hidden md:inline">Limpeza / Produção</span>
+              <Database className="h-4 w-4 shrink-0 text-amber-500" />
+              <span>
+                Limpeza<span className="hidden sm:inline"> / Produção</span>
+              </span>
             </button>
 
             <button
@@ -797,7 +1072,7 @@ export function SuperAdminDashboard() {
       {/* Main Content */}
       <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
         {/* Platform Title */}
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-primary">
               Painel do Super Administrador
@@ -813,16 +1088,58 @@ export function SuperAdminDashboard() {
               (CPF {superAdminCompany.responsavelCpf})
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>
-              Logado como {currentUser?.name || superAdminCompany.responsavelNome} ·{' '}
-              {currentUser?.email || superAdminCompany.responsavelEmail} · Tel.:{' '}
-              <span className="font-kpi">
-                {currentUser?.phone || superAdminCompany.responsavelTelefone}
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <button
+              type="button"
+              onClick={openNewEmpresaModal}
+              className="btn-electric inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-xs font-extrabold whitespace-nowrap shadow-sm"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Cadastrar Nova Empresa</span>
+            </button>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>
+                Logado como {currentUser?.name || superAdminCompany.responsavelNome} ·{' '}
+                {currentUser?.email || superAdminCompany.responsavelEmail} · Tel.:{' '}
+                <span className="font-kpi">
+                  {currentUser?.phone || superAdminCompany.responsavelTelefone}
+                </span>
               </span>
-            </span>
+            </div>
           </div>
         </div>
+
+        {/* Barra de Preparação / Limpeza para Comercialização */}
+        {empresas.length > 0 && (
+          <section
+            aria-label="Preparação para comercialização"
+            className="luxury-card flex flex-col justify-between gap-3 rounded-2xl border-amber-500/40 bg-amber-500/8 px-4 py-3 sm:flex-row sm:items-center"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                <Database className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-foreground">
+                  {empresas.some((e) => isDemoEmpresaId(e.id))
+                    ? 'Empresas modelo/fictícias detectadas no painel'
+                    : 'Limpeza de dados de teste para comercialização'}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Faça backup JSON e zere empresas fictícias preservando seu Super Admin e a operadora {superAdminCompany.nomeFantasia}.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={openCleanupModal}
+              className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-amber-500/50 bg-amber-500/20 px-4 text-xs font-bold whitespace-nowrap text-amber-900 transition-colors hover:bg-amber-500/30 dark:text-amber-200"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Zerar Dados de Teste</span>
+            </button>
+          </section>
+        )}
 
         {/* Aviso Global da Plataforma (Barra discreta) */}
         <section
@@ -1082,11 +1399,23 @@ export function SuperAdminDashboard() {
           <div className="luxury-card rounded-2xl p-8 text-center">
             <Building2 className="mx-auto h-9 w-9 text-muted-foreground/60" />
             <p className="mt-2 text-sm font-bold text-foreground">
-              Nenhuma empresa encontrada neste filtro
+              {empresas.length === 0
+                ? 'Nenhuma empresa cadastrada ainda'
+                : 'Nenhuma empresa encontrada neste filtro'}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Altere o filtro acima ou aguarde novos cadastros de lava-jatos.
+              {empresas.length === 0
+                ? 'Cadastre manualmente seu primeiro lava-jato cliente para liberar o painel isolado da loja.'
+                : 'Altere o filtro acima, ajuste sua busca ou cadastre uma nova loja manualmente.'}
             </p>
+            <button
+              type="button"
+              onClick={openNewEmpresaModal}
+              className="btn-electric mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-xs font-extrabold whitespace-nowrap"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Cadastrar Nova Empresa</span>
+            </button>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -1184,6 +1513,14 @@ export function SuperAdminDashboard() {
                         <Mail className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                         <span className="truncate">{emp.email}</span>
                       </div>
+                      {(emp.cidade || emp.uf) && (
+                        <div className="flex items-center gap-2 sm:col-span-2">
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          <span className="truncate">
+                            {[emp.cidade, emp.uf].filter(Boolean).join(' / ')}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex items-center gap-2 sm:col-span-2">
                         <Users className="h-3.5 w-3.5 shrink-0 text-primary" />
                         <span className="font-medium text-foreground">
@@ -2594,6 +2931,90 @@ export function SuperAdminDashboard() {
             </button>
           </div>
         </form>
+
+        {/* Seção 3: Segurança & Senha de Acesso */}
+        <form
+          onSubmit={handleSaveSuperAdminPassword}
+          className="mt-5 space-y-3 rounded-2xl border border-primary/30 bg-primary/5 p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-primary">
+              <KeyRound className="h-4 w-4" />
+              <span>Segurança &amp; Senha de Acesso</span>
+            </div>
+            <span className="font-kpi text-[11px] font-semibold text-muted-foreground">
+              {hasPasswordAuthProvider
+                ? 'Login por E-mail/Senha ativo'
+                : 'Acesso via Google (defina sua senha abaixo)'}
+            </span>
+          </div>
+
+          {superPassError && (
+            <p className="rounded-xl border border-rose-500/40 bg-rose-500/12 px-3 py-2 text-xs font-semibold text-rose-500 dark:text-rose-300">
+              {superPassError}
+            </p>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {hasPasswordAuthProvider && (
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-semibold text-foreground">
+                  Senha atual *
+                </label>
+                <input
+                  type="password"
+                  value={superCurrentPassword}
+                  onChange={(e) => setSuperCurrentPassword(e.target.value)}
+                  placeholder="Digite sua senha atual"
+                  className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-foreground">
+                Nova senha *
+              </label>
+              <input
+                type="password"
+                value={superNewPassword}
+                onChange={(e) => setSuperNewPassword(e.target.value)}
+                placeholder="Mínimo 6 caracteres"
+                className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-foreground">
+                Confirmar nova senha *
+              </label>
+              <input
+                type="password"
+                value={superConfirmPassword}
+                onChange={(e) => setSuperConfirmPassword(e.target.value)}
+                placeholder="Repita a nova senha"
+                className="luxury-input min-h-[42px] w-full rounded-xl px-3 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={savingSuperPass}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/15 px-4 text-xs font-bold text-sky-800 transition-colors hover:bg-primary/25 disabled:opacity-60 dark:text-primary"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>
+                {savingSuperPass
+                  ? 'Atualizando...'
+                  : hasPasswordAuthProvider
+                  ? 'Atualizar Senha de Acesso'
+                  : 'Definir Senha para Login por E-mail'}
+              </span>
+            </button>
+          </div>
+        </form>
       </BottomSheet>
 
       {/* Modal: Limpeza Segura & Prontidão para Produção */}
@@ -2640,10 +3061,29 @@ export function SuperAdminDashboard() {
                 <Trash2 className="h-4 w-4" />
                 <span>Inventário Exato para Remoção</span>
               </div>
-              <span className="font-kpi text-[11px] font-semibold text-muted-foreground">
-                {selectedCleanupEmpIds.length} loja(s) · {cleanupSelectedUsers.length}{' '}
-                usuário(s)
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {empresas.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedCleanupEmpIds.length === empresas.length) {
+                        setSelectedCleanupEmpIds([]);
+                      } else {
+                        setSelectedCleanupEmpIds(empresas.map((e) => e.id));
+                      }
+                    }}
+                    className="rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-bold text-foreground transition-colors hover:border-primary/45"
+                  >
+                    {selectedCleanupEmpIds.length === empresas.length
+                      ? 'Desmarcar todas'
+                      : 'Selecionar todas'}
+                  </button>
+                )}
+                <span className="font-kpi text-[11px] font-semibold text-muted-foreground">
+                  {selectedCleanupEmpIds.length} loja(s) · {cleanupSelectedUsers.length}{' '}
+                  usuário(s)
+                </span>
+              </div>
             </div>
 
             {empresas.length === 0 ? (
@@ -2830,6 +3270,489 @@ export function SuperAdminDashboard() {
             </button>
           </div>
         </div>
+      </BottomSheet>
+
+      {/* Modal: Cadastrar Nova Empresa (Manual Super Admin) */}
+      <BottomSheet
+        open={newEmpresaModalOpen}
+        onClose={() => {
+          if (!creatingEmpresa) setNewEmpresaModalOpen(false);
+        }}
+        title={
+          createdSummary
+            ? 'Empresa Cadastrada com Sucesso'
+            : 'Cadastrar Nova Empresa'
+        }
+        subtitle={
+          createdSummary
+            ? 'Envie as credenciais provisórias ao proprietário pelo WhatsApp'
+            : 'Provisiona o tenant isolado, catálogo inicial editável e acesso do proprietário'
+        }
+      >
+        {createdSummary ? (
+          <div className="space-y-4">
+            <section className="rounded-2xl border border-emerald-500/35 bg-emerald-500/8 p-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+                  <CheckCircle2 className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-display text-base font-extrabold text-foreground">
+                    {createdSummary.empresa.nomeFantasia}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    ID do tenant:{' '}
+                    <code className="font-kpi text-foreground">
+                      {createdSummary.empresa.id}
+                    </code>
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-2.5 border-t border-emerald-500/20 pt-3 text-xs sm:grid-cols-2">
+                <div>
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    Plano &amp; Status
+                  </span>
+                  <p className="mt-0.5 font-bold text-foreground">
+                    {getEmpresaPlanTitle(createdSummary.empresa.plano)} ·{' '}
+                    {createdSummary.empresa.status === 'ativo'
+                      ? 'Ativa'
+                      : 'Aguardando Aprovação'}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    Cobrança / Vencimento
+                  </span>
+                  <p className="font-kpi mt-0.5 font-bold text-foreground">
+                    {getAssinaturaStatusLabel(
+                      createdSummary.empresa.assinaturaStatusPagamento
+                    )}
+                    {createdSummary.empresa.assinaturaStatusPagamento !==
+                      'isento' &&
+                    (createdSummary.empresa.assinaturaProximoVencimento ||
+                      createdSummary.empresa.dueDate)
+                      ? ` · ${formatDueDatePtBr(
+                          createdSummary.empresa.assinaturaProximoVencimento ||
+                            createdSummary.empresa.dueDate
+                        )}`
+                      : ''}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    Login do Proprietário
+                  </span>
+                  <p className="font-kpi mt-0.5 break-all font-bold text-foreground">
+                    {createdSummary.loginIdentifier}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    Senha Provisória
+                  </span>
+                  <p className="font-kpi mt-0.5 font-bold text-foreground">
+                    {createdSummary.tempPassword}{' '}
+                    <span className="font-sans text-[11px] font-normal text-muted-foreground">
+                      (
+                      {createdSummary.mustChangePassword
+                        ? 'troca obrigatória no 1º acesso'
+                        : 'sem troca obrigatória'}
+                      )
+                    </span>
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className="space-y-2 rounded-2xl border border-border bg-background/50 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-foreground">
+                  Prévia da Mensagem para WhatsApp
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  Pronta para colar
+                </span>
+              </div>
+              <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border bg-surface p-3 font-sans text-xs leading-relaxed text-foreground">
+                {buildAccessWhatsAppMessage(createdSummary)}
+              </pre>
+            </section>
+
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <button
+                type="button"
+                onClick={resetNewEmpresaForm}
+                className="min-h-[44px] rounded-xl border border-border px-4 text-xs font-bold text-foreground transition-colors hover:border-primary/45 hover:bg-background/60"
+              >
+                Cadastrar Outra Empresa
+              </button>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNewEmpresaModalOpen(false)}
+                  className="min-h-[44px] rounded-xl border border-border px-4 text-xs font-bold text-muted-foreground hover:text-foreground"
+                >
+                  Fechar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleCopyAccessData();
+                  }}
+                  className="btn-electric inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-5 text-xs font-extrabold whitespace-nowrap"
+                >
+                  {copiedAccessData ? (
+                    <Check className="h-4 w-4" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                  <span>
+                    {copiedAccessData
+                      ? 'Dados Copiados!'
+                      : 'Copiar Dados de Acesso'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleCreateEmpresaSubmit} className="space-y-5">
+            {newEmpresaError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{newEmpresaError}</span>
+              </div>
+            )}
+
+            {/* Seção 1: Dados da Empresa (Tenant) */}
+            <section className="space-y-3 rounded-2xl border border-border bg-background/50 p-4">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-primary">
+                <Building2 className="h-4 w-4" />
+                <span>1. Dados da Empresa (Tenant)</span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-foreground">
+                    Nome do Lava-Jato / Estética Automotiva *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newNomeFantasia}
+                    onChange={(e) => setNewNomeFantasia(e.target.value)}
+                    placeholder="Ex.: Lava-Jato Brilho Máximo"
+                    className="luxury-input min-h-[44px] w-full rounded-xl px-3 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-foreground">
+                    CNPJ ou CPF do estabelecimento (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={newCnpjCpf}
+                    onChange={(e) =>
+                      setNewCnpjCpf(formatCpfOrCnpjMask(e.target.value))
+                    }
+                    placeholder="00.000.000/0001-00 ou CPF"
+                    className="luxury-input font-kpi min-h-[44px] w-full rounded-xl px-3 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-foreground">
+                    Telefone / WhatsApp comercial *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={newTelefone}
+                    onChange={(e) =>
+                      setNewTelefone(formatPhoneMask(e.target.value))
+                    }
+                    placeholder="(61) 99999-9999"
+                    className="luxury-input font-kpi min-h-[44px] w-full rounded-xl px-3 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-foreground">
+                    Cidade (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={newCidade}
+                    onChange={(e) => setNewCidade(e.target.value)}
+                    placeholder="Ex.: Brasília"
+                    className="luxury-input min-h-[44px] w-full rounded-xl px-3 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-foreground">
+                    UF (opcional)
+                  </label>
+                  <select
+                    value={newUf}
+                    onChange={(e) => setNewUf(e.target.value)}
+                    className="luxury-input min-h-[44px] w-full rounded-xl px-3 text-sm"
+                  >
+                    <option value="">Selecionar UF</option>
+                    {BRAZIL_STATES.map((uf) => (
+                      <option key={uf} value={uf}>
+                        {uf}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="mb-1.5 block text-xs font-semibold text-foreground">
+                    Plano inicial *
+                  </label>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {PLAN_LIST.map((plan) => {
+                      const selected = newPlano === plan.id;
+                      return (
+                        <button
+                          key={plan.id}
+                          type="button"
+                          onClick={() => setNewPlano(plan.id)}
+                          className={`rounded-xl border p-3 text-left transition-colors ${
+                            selected
+                              ? 'border-primary bg-primary/12 ring-2 ring-primary/25'
+                              : 'border-border bg-surface hover:border-primary/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold text-foreground">
+                              {plan.title}
+                            </span>
+                            <span className="font-kpi text-xs font-extrabold text-primary">
+                              {plan.priceLabel}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-muted-foreground">
+                            {plan.shortDesc}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-foreground">
+                    Status inicial da loja *
+                  </label>
+                  <select
+                    value={newStatusInicial}
+                    onChange={(e) =>
+                      handleStatusInicialChange(
+                        e.target.value as 'ativo' | 'aguardando_aprovacao'
+                      )
+                    }
+                    className="luxury-input min-h-[44px] w-full rounded-xl px-3 text-sm font-semibold"
+                  >
+                    <option value="ativo">
+                      Ativa (liberada imediatamente)
+                    </option>
+                    <option value="aguardando_aprovacao">
+                      Aguardando Aprovação
+                    </option>
+                  </select>
+                </div>
+
+                {newStatusInicial === 'ativo' ? (
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-foreground">
+                      Cobrança inicial *
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-surface p-1">
+                      {(
+                        [
+                          { id: 'pago', label: 'Pago' },
+                          { id: 'pendente', label: 'Pendente' },
+                          { id: 'isento', label: 'Isento' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleCobrancaInicialChange(opt.id)}
+                          className={`min-h-[36px] rounded-lg text-xs font-bold transition-colors ${
+                            newCobrancaInicial === opt.id
+                              ? opt.id === 'pago'
+                                ? 'bg-emerald-600 text-white'
+                                : opt.id === 'isento'
+                                ? 'bg-primary text-white dark:text-slate-950'
+                                : 'bg-amber-600 text-white'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-foreground">
+                      Previsão de vencimento (opcional)
+                    </label>
+                    <input
+                      type="date"
+                      value={newDueDate}
+                      onChange={(e) => setNewDueDate(e.target.value)}
+                      className="luxury-input font-kpi min-h-[44px] w-full rounded-xl px-3 text-sm"
+                    />
+                  </div>
+                )}
+
+                {newStatusInicial === 'ativo' && (
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-foreground">
+                      Data de vencimento inicial{' '}
+                      {newCobrancaInicial === 'isento'
+                        ? '(não aplicável para loja isenta)'
+                        : '(+30 dias sugeridos, editável)'}
+                    </label>
+                    <input
+                      type="date"
+                      disabled={newCobrancaInicial === 'isento'}
+                      value={
+                        newCobrancaInicial === 'isento' ? '' : newDueDate
+                      }
+                      onChange={(e) => setNewDueDate(e.target.value)}
+                      className="luxury-input font-kpi min-h-[44px] w-full rounded-xl px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                    />
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Seção 2: Dados do Proprietário / Admin da Loja */}
+            <section className="space-y-3 rounded-2xl border border-border bg-background/50 p-4">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-primary">
+                <Lock className="h-4 w-4" />
+                <span>2. Dados do Proprietário / Admin da Loja</span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-foreground">
+                    Nome completo do responsável *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newNomeDono}
+                    onChange={(e) => setNewNomeDono(e.target.value)}
+                    placeholder="Ex.: Marcos Antônio da Silva"
+                    className="luxury-input min-h-[44px] w-full rounded-xl px-3 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-foreground">
+                    E-mail ou usuário de login *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoComplete="off"
+                    value={newUsuarioOuEmail}
+                    onChange={(e) => setNewUsuarioOuEmail(e.target.value)}
+                    placeholder="Ex.: dono@loja.com ou marcosloja"
+                    className="luxury-input min-h-[44px] w-full rounded-xl px-3 text-sm"
+                  />
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Se informar apenas usuário sem @, o login também funcionará pelo usuário direto.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-foreground">
+                    Senha inicial provisória * (mín. 6 caracteres)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={newShowSenha ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      value={newSenhaProvisoria}
+                      onChange={(e) => setNewSenhaProvisoria(e.target.value)}
+                      placeholder="Digite uma senha provisória"
+                      className="luxury-input min-h-[44px] w-full rounded-xl pr-10 pl-3 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setNewShowSenha((prev) => !prev)}
+                      aria-label={
+                        newShowSenha ? 'Ocultar senha' : 'Mostrar senha'
+                      }
+                      className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-lg p-1.5 text-muted-foreground hover:text-foreground"
+                    >
+                      {newShowSenha ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-surface px-3 py-2.5 text-xs font-semibold text-foreground">
+                <input
+                  type="checkbox"
+                  checked={newMustChangePassword}
+                  onChange={(e) => setNewMustChangePassword(e.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                <span>
+                  Exigir troca de senha no primeiro acesso (
+                  <code className="font-kpi">mustChangePassword</code>)
+                </span>
+              </label>
+            </section>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <p className="text-[11px] text-muted-foreground">
+                Inicia sem clientes fictícios, com tabela padrão de serviços editável.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={creatingEmpresa}
+                  onClick={() => setNewEmpresaModalOpen(false)}
+                  className="min-h-[44px] rounded-xl border border-border px-4 text-xs font-bold text-muted-foreground hover:text-foreground"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingEmpresa}
+                  className="btn-electric inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 text-xs font-extrabold whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>
+                    {creatingEmpresa ? 'Cadastrando...' : 'Cadastrar Empresa'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
       </BottomSheet>
     </div>
   );

@@ -94,10 +94,11 @@ export function extractUsernameFromEmail(email: string): string {
  * Cria um novo usuário no Firebase Authentication usando uma instância secundária
  * (`initializeApp(..., "Secondary")`) para NÃO deslogar o Administrador atual.
  */
-export async function createAuthUserOnSecondaryApp(
+export async function withSecondaryAuthCreatedUser<T>(
   usernameOrEmail: string,
-  password: string
-): Promise<string> {
+  password: string,
+  onCreated: (uid: string) => Promise<T>
+): Promise<{ uid: string; result: T }> {
   if (!isFirebaseConfigured) {
     throw new Error('Firebase não configurado neste ambiente.');
   }
@@ -113,11 +114,29 @@ export async function createAuthUserOnSecondaryApp(
       authEmail,
       password
     );
-    return cred.user.uid;
+    try {
+      const result = await onCreated(cred.user.uid);
+      return { uid: cred.user.uid, result };
+    } catch (innerError) {
+      await cred.user.delete().catch(() => {});
+      throw innerError;
+    }
   } finally {
     await signOut(secondaryAuth).catch(() => {});
     await deleteApp(secondaryApp).catch(() => {});
   }
+}
+
+export async function createAuthUserOnSecondaryApp(
+  usernameOrEmail: string,
+  password: string
+): Promise<string> {
+  const { uid } = await withSecondaryAuthCreatedUser(
+    usernameOrEmail,
+    password,
+    async (createdUid) => createdUid
+  );
+  return uid;
 }
 
 export function translateFirebaseAuthError(error: unknown): string {
@@ -158,6 +177,18 @@ export function translateFirebaseAuthError(error: unknown): string {
   }
   if (code === 'auth/user-disabled') {
     return 'Este acesso foi desativado no sistema.';
+  }
+  if (
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request'
+  ) {
+    return 'Login com Google cancelado antes da conclusão.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'O navegador bloqueou a janela do Google. Permita pop-ups para este site e tente novamente.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'Este domínio ainda não está autorizado no Firebase Authentication (Sign-in method > Domínios autorizados).';
   }
   if (msg) {
     return msg;

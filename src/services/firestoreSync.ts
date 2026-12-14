@@ -201,6 +201,8 @@ export function empresaToDoc(
     nomeDono: empresa.nomeDono || 'Proprietário',
     email: empresa.email || '',
     telefone: empresa.telefone || '',
+    cidade: empresa.cidade ? String(empresa.cidade).trim().slice(0, 100) : undefined,
+    uf: empresa.uf ? String(empresa.uf).trim().slice(0, 8) : undefined,
     plano: normalizeEmpresaPlan(empresa.plano),
     status: empresa.status,
     ativo: Boolean(empresa.ativo && empresa.status === 'ativo'),
@@ -302,6 +304,8 @@ export function parseEmpresaSnapshot(
     nomeDono: String(d.nomeDono || 'Proprietário'),
     email: String(d.email || ''),
     telefone: String(d.telefone || ''),
+    cidade: d.cidade ? String(d.cidade) : undefined,
+    uf: d.uf ? String(d.uf) : undefined,
     plano: normalizeEmpresaPlan(d.plano ? String(d.plano) : undefined),
     status,
     ativo,
@@ -478,6 +482,9 @@ export function adminToUsuarioDoc(admin: AdminProfile, empresaId: string) {
     cargo: 'Administrador',
     escala: 'Ativo',
     paymentNote: '',
+    ...(typeof admin.mustChangePassword === 'boolean'
+      ? { mustChangePassword: admin.mustChangePassword }
+      : {}),
   });
 }
 
@@ -917,7 +924,8 @@ function writeTenantSeedOperationalBatch(
  * - Em modo demonstração explícito (`IS_DEMO_MODE_ENABLED === true`), provisiona também empresas modelo
  */
 export async function inicializarDadosPadrao(
-  currentUser?: User | null
+  currentUser?: User | null,
+  options?: { mustChangePassword?: boolean }
 ): Promise<boolean> {
   if (!db || !isFirebaseConfigured || !currentUser) return false;
 
@@ -945,33 +953,50 @@ export async function inicializarDadosPadrao(
   const rawUserSnap = await getDoc(doc(db, COL_USUARIOS, currentUser.uid)).catch(
     () => null
   );
-  const rawData = rawUserSnap && rawUserSnap.exists() ? rawUserSnap.data() : undefined;
+  const rawExists = Boolean(rawUserSnap && rawUserSnap.exists());
+  const rawData = rawExists ? rawUserSnap?.data() : undefined;
   const hasRawEmpresaId = Boolean(rawData?.empresaId);
   const hasExplicitMustChange = Boolean(
     rawData && typeof rawData.mustChangePassword === 'boolean'
   );
   const resolvedMustChange = hasExplicitMustChange
     ? Boolean(rawData?.mustChangePassword)
-    : emailLower === PRIMARY_SUPER_ADMIN_EMAIL;
+    : options?.mustChangePassword ?? false;
 
   if (!IS_DEMO_MODE_ENABLED) {
     if (isSuperEmail) {
-      const needsProfileBootstrap =
-        !existingUserDoc ||
-        !hasRawEmpresaId ||
-        existingUserDoc.nome === 'Super Administrador LavaFácil' ||
-        existingUserDoc.nome === 'Super Administrador' ||
-        existingUserDoc.email === LEGACY_SUPER_ADMIN_EMAIL ||
-        !existingUserDoc.cpf ||
-        (emailLower === PRIMARY_SUPER_ADMIN_EMAIL && !hasExplicitMustChange);
-
-      if (needsProfileBootstrap) {
+      // Criação inicial do doc de Super Admin só é permitida nas regras quando o e-mail está verificado
+      if (!rawExists) {
+        if (emailLower !== PRIMARY_SUPER_ADMIN_EMAIL || !currentUser.emailVerified) {
+          return false;
+        }
         await setDoc(
           doc(db, COL_USUARIOS, currentUser.uid),
           superAdminToUsuarioDoc(currentUser.uid, {
             mustChangePassword: resolvedMustChange,
           })
-        ).catch(() => {});
+        );
+      } else if (existingUserDoc?.perfil === 'super_admin') {
+        const needsMetadataSync =
+          !hasRawEmpresaId ||
+          existingUserDoc.nome === 'Super Administrador LavaFácil' ||
+          existingUserDoc.nome === 'Super Administrador' ||
+          existingUserDoc.email === LEGACY_SUPER_ADMIN_EMAIL ||
+          !existingUserDoc.cpf;
+
+        if (needsMetadataSync && !resolvedMustChange) {
+          const seedSuper = createSuperAdminSeed();
+          await updateDoc(
+            doc(db, COL_USUARIOS, currentUser.uid),
+            cleanFirestorePayload({
+              nome: seedSuper.nome,
+              cpf: seedSuper.cpf,
+              email: seedSuper.email,
+              telefone: seedSuper.telefone,
+              cargo: seedSuper.cargo,
+            })
+          ).catch(() => {});
+        }
       }
 
       if (!resolvedMustChange) {
@@ -981,15 +1006,22 @@ export async function inicializarDadosPadrao(
     return false;
   }
 
-  if (isSuperEmail && resolvedMustChange) {
-    if (!existingUserDoc || !hasRawEmpresaId || !hasExplicitMustChange) {
-      await setDoc(
-        doc(db, COL_USUARIOS, currentUser.uid),
-        superAdminToUsuarioDoc(currentUser.uid, {
-          mustChangePassword: true,
-        })
-      ).catch(() => {});
+  if (isSuperEmail && !rawExists) {
+    if (emailLower !== PRIMARY_SUPER_ADMIN_EMAIL || !currentUser.emailVerified) {
+      return false;
     }
+    await setDoc(
+      doc(db, COL_USUARIOS, currentUser.uid),
+      superAdminToUsuarioDoc(currentUser.uid, {
+        mustChangePassword: resolvedMustChange,
+      })
+    ).catch(() => {});
+    if (resolvedMustChange) {
+      return false;
+    }
+  }
+
+  if (isSuperEmail && resolvedMustChange) {
     return false;
   }
 
@@ -1001,15 +1033,21 @@ export async function inicializarDadosPadrao(
         getDoc(doc(db, COL_PLATAFORMA_CONFIG, DOC_PERFIL_OPERADORA)).catch(() => null),
       ]);
       if (
-        existingUserDoc.nome === 'Super Administrador LavaFácil' ||
-        existingUserDoc.nome === 'Super Administrador' ||
-        existingUserDoc.email === LEGACY_SUPER_ADMIN_EMAIL ||
-        !existingUserDoc.cpf
+        (existingUserDoc.nome === 'Super Administrador LavaFácil' ||
+          existingUserDoc.nome === 'Super Administrador' ||
+          existingUserDoc.email === LEGACY_SUPER_ADMIN_EMAIL ||
+          !existingUserDoc.cpf) &&
+        !resolvedMustChange
       ) {
-        await setDoc(
+        const seedSuper = createSuperAdminSeed();
+        await updateDoc(
           doc(db, COL_USUARIOS, currentUser.uid),
-          superAdminToUsuarioDoc(currentUser.uid, {
-            mustChangePassword: resolvedMustChange,
+          cleanFirestorePayload({
+            nome: seedSuper.nome,
+            cpf: seedSuper.cpf,
+            email: seedSuper.email,
+            telefone: seedSuper.telefone,
+            cargo: seedSuper.cargo,
           })
         ).catch(() => {});
       }
@@ -1359,6 +1397,46 @@ export async function registerEmpresaAndOwnerInFirestore(params: {
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `${COL_EMPRESAS}/${empresa.id}`);
+  }
+}
+
+export async function createEmpresaBySuperAdminInFirestore(params: {
+  empresa: EmpresaRecord;
+  adminProfile: AdminProfile;
+}): Promise<void> {
+  if (!db) return;
+  const { empresa, adminProfile } = params;
+  try {
+    const batch = writeBatch(db);
+    const shouldIncludeDueAt =
+      empresa.status === 'ativo' &&
+      empresa.assinaturaStatusPagamento !== 'isento';
+
+    batch.set(
+      doc(db, COL_EMPRESAS, empresa.id),
+      empresaToDoc(empresa, { includeDueAt: shouldIncludeDueAt })
+    );
+    batch.set(
+      doc(db, COL_USUARIOS, adminProfile.id),
+      adminToUsuarioDoc(adminProfile, empresa.id)
+    );
+    const emptyTenant = createEmptyTenantState(empresa, adminProfile);
+    batch.set(
+      doc(db, COL_EMPRESA_CONFIG, empresa.id),
+      buildEmpresaConfigPayload(
+        empresa.id,
+        emptyTenant.shopSettings,
+        emptyTenant.serviceCatalog,
+        emptyTenant.paymentFees
+      )
+    );
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `${COL_EMPRESAS}/${empresa.id}`
+    );
   }
 }
 

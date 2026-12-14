@@ -75,6 +75,8 @@ export interface EmpresaRecord {
   nomeDono: string;
   email: string;
   telefone: string;
+  cidade?: string;
+  uf?: string;
   plano: EmpresaPlan;
   status: EmpresaStatus;
   ativo: boolean;
@@ -156,6 +158,7 @@ export interface AdminProfile {
   email: string;
   phone: string;
   passwordHash: string;
+  mustChangePassword?: boolean;
   role: 'admin';
 }
 

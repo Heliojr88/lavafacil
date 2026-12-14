@@ -11,6 +11,8 @@
         "nomeDono": { "type": "string", "maxLength": 120 },
         "email": { "type": "string", "maxLength": 140 },
         "telefone": { "type": "string", "maxLength": 40 },
+        "cidade": { "type": "string", "maxLength": 100 },
+        "uf": { "type": "string", "maxLength": 8 },
         "plano": { "type": "string", "enum": ["patio_organizado", "gestao_total"] },
         "status": { "type": "string", "enum": ["aguardando_aprovacao", "ativo", "bloqueado"] },
         "ativo": { "type": "boolean" },

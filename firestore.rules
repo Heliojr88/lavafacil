@@ -116,7 +116,7 @@ service cloud.firestore {
         'plano', 'status', 'ativo', 'ownerUid', 'createdAt'
       ])
         && data.keys().hasOnly([
-          'id', 'nomeFantasia', 'cnpj', 'nomeDono', 'email', 'telefone',
+          'id', 'nomeFantasia', 'cnpj', 'nomeDono', 'email', 'telefone', 'cidade', 'uf',
           'plano', 'status', 'ativo', 'ownerUid', 'createdAt',
           'approvedAt', 'dueDate', 'dueAt', 'internalNotes', 'paymentHistory',
           'assinaturaStatusPagamento', 'assinaturaMetodo', 'assinaturaGateway',
@@ -129,6 +129,8 @@ service cloud.firestore {
         && isNonEmptyStr(data.nomeDono, 120)
         && isNonEmptyStr(data.email, 140)
         && isNonEmptyStr(data.telefone, 40)
+        && isOptStr(data, 'cidade', 100)
+        && isOptStr(data, 'uf', 8)
         && data.plano in ['patio_organizado', 'gestao_total']
         && data.status in ['aguardando_aprovacao', 'ativo', 'bloqueado']
         && data.ativo is bool
@@ -449,7 +451,8 @@ service cloud.firestore {
         && isValidEmpresaConfig(incoming())
         && incoming().id == configId
         && (
-          isEmpresaAdmin(configId)
+          isSuperAdmin()
+          || isEmpresaAdmin(configId)
           || (
             isSignedIn()
             && (!userDocExists() || !mustChangePasswordActive())
@@ -491,17 +494,14 @@ service cloud.firestore {
         && isValidUsuario(incoming())
         && incoming().id == userId
         && (
-          // Super Admin autenticado pelo e-mail oficial ou legado compatível
+          // Super Admin autenticado pelo e-mail oficial com verificação obrigatória de e-mail
           (
             request.auth.uid == userId
             && incoming().perfil == 'super_admin'
             && incoming().ativo == true
             && incoming().empresaId == 'plataforma'
-            && request.auth.token.email in ['hjdf1988@gmail.com', 'superadmin@lavafacil.app']
-            && (
-              request.auth.token.email != 'hjdf1988@gmail.com'
-              || (('mustChangePassword' in incoming()) && incoming().mustChangePassword == true)
-            )
+            && request.auth.token.email == 'hjdf1988@gmail.com'
+            && request.auth.token.email_verified == true
           )
           || (isSuperAdmin() && incoming().perfil in ['admin', 'caixa', 'funcionario'])
           // Auto-cadastro inicial do dono vinculado à própria empresa recém-criada
@@ -527,6 +527,7 @@ service cloud.firestore {
           (
             isSuperAdmin()
             && (!('empresaId' in existing()) || incoming().empresaId == existing().empresaId)
+            && (request.auth.uid != userId || (incoming().perfil == existing().perfil && incoming().ativo == existing().ativo))
           )
           || (
             'empresaId' in existing()
