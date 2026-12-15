@@ -1,10 +1,15 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  Check,
   CheckCircle2,
   Coffee,
+  Copy,
   Edit3,
+  ExternalLink,
   KeyRound,
   Lock,
+  MessageCircle,
   Phone,
   Plus,
   Trash2,
@@ -15,7 +20,346 @@ import { useLavaFacil } from '../context/LavaFacilContext';
 import { formatCurrencyBRL, formatPhoneDisplay } from '../data/fipeCatalog';
 import { StaffMember, StaffRole } from '../types/lavafacil';
 import { normalizeUsername } from '../utils/auth';
+import {
+  buildWhatsAppSendUrl,
+  isFrenteDeCaixaStaffMember,
+  isRecepcionistaStaffMember,
+  normalizeWhatsappLocalDigits,
+} from '../utils/roles';
 import { BottomSheet } from './BottomSheet';
+
+type StaffWhatsAppIntentId =
+  | 'acesso_login'
+  | 'recepcao_cadastro_fila'
+  | 'recepcao_direcionamento'
+  | 'caixa_abertura_fechamento'
+  | 'caixa_atendimento_cobranca'
+  | 'patio_servicos'
+  | 'comissoes_fechamento'
+  | 'acesso_status_conta'
+  | 'escala_chamado'
+  | 'boas_vindas_equipe';
+
+type StaffRoleCategory = 'recepcionista' | 'caixa' | 'patio';
+
+interface StaffWhatsAppIntentOption {
+  id: StaffWhatsAppIntentId;
+  title: string;
+  subtitle: string;
+}
+
+interface StaffMetricsSnapshot {
+  activeCount: number;
+  completedCount: number;
+  totalCommission: number;
+}
+
+function getStaffRoleCategory(member: StaffMember): StaffRoleCategory {
+  if (isRecepcionistaStaffMember(member)) return 'recepcionista';
+  if (isFrenteDeCaixaStaffMember(member)) return 'caixa';
+  return 'patio';
+}
+
+function getStaffIntentOptions(
+  category: StaffRoleCategory
+): readonly StaffWhatsAppIntentOption[] {
+  if (category === 'recepcionista') {
+    return [
+      {
+        id: 'acesso_login',
+        title: 'Acesso, Login e Troca de Senha',
+        subtitle: 'Credenciais e 1º acesso',
+      },
+      {
+        id: 'recepcao_cadastro_fila',
+        title: 'Recepção, Cadastro e Fila de Entrada',
+        subtitle: 'Chegada e abertura de OS',
+      },
+      {
+        id: 'recepcao_direcionamento',
+        title: 'Direcionamento de Lavadores',
+        subtitle: 'Distribuição no pátio',
+      },
+      {
+        id: 'comissoes_fechamento',
+        title: 'Comissões / Combinado',
+        subtitle: 'Diária fixa e repasse',
+      },
+      {
+        id: 'acesso_status_conta',
+        title: 'Acesso / Status da Conta',
+        subtitle: 'Bloqueio ou liberação',
+      },
+      {
+        id: 'escala_chamado',
+        title: 'Escala e Chamado do Dia',
+        subtitle: 'Horário e recepção',
+      },
+      {
+        id: 'boas_vindas_equipe',
+        title: 'Boas-vindas e Padrão de Recepção',
+        subtitle: 'Acolhimento ao cliente',
+      },
+    ];
+  }
+
+  if (category === 'caixa') {
+    return [
+      {
+        id: 'acesso_login',
+        title: 'Acesso, Login e Troca de Senha',
+        subtitle: 'Credenciais e 1º acesso',
+      },
+      {
+        id: 'caixa_abertura_fechamento',
+        title: 'Abertura e Fechamento de Caixa',
+        subtitle: 'Conferência e turno',
+      },
+      {
+        id: 'caixa_atendimento_cobranca',
+        title: 'Atendimento, Cobrança e Liberação',
+        subtitle: 'Recebimentos e saída',
+      },
+      {
+        id: 'comissoes_fechamento',
+        title: 'Comissões e Fechamento',
+        subtitle: 'Resumo e repasse',
+      },
+      {
+        id: 'acesso_status_conta',
+        title: 'Acesso / Status da Conta',
+        subtitle: 'Bloqueio ou liberação',
+      },
+      {
+        id: 'escala_chamado',
+        title: 'Escala e Chamado do Dia',
+        subtitle: 'Horário e balcão',
+      },
+      {
+        id: 'boas_vindas_equipe',
+        title: 'Boas-vindas e Padrão de Atendimento',
+        subtitle: 'Orientação ao cliente',
+      },
+    ];
+  }
+
+  return [
+    {
+      id: 'acesso_login',
+      title: 'Acesso e Login / Troca de Senha',
+      subtitle: 'Credenciais e 1º acesso',
+    },
+    {
+      id: 'patio_servicos',
+      title: 'Acompanhamento de Pátio e Serviços',
+      subtitle: 'Veículos e entregas',
+    },
+    {
+      id: 'comissoes_fechamento',
+      title: 'Comissões e Fechamento',
+      subtitle: 'Resumo e repasse',
+    },
+    {
+      id: 'acesso_status_conta',
+      title: 'Acesso / Status da Conta',
+      subtitle: 'Bloqueio ou liberação',
+    },
+    {
+      id: 'escala_chamado',
+      title: 'Escala e Chamado do Dia',
+      subtitle: 'Turno e chamado',
+    },
+    {
+      id: 'boas_vindas_equipe',
+      title: 'Boas-vindas e Padrão da Equipe',
+      subtitle: 'Integração e checklist',
+    },
+  ];
+}
+
+function getStaffRecommendedIntent(
+  member: StaffMember,
+  category: StaffRoleCategory
+): StaffWhatsAppIntentId {
+  // Prioridade: Bloqueado/Inativo -> Troca de senha pendente -> Contexto da função -> Padrão
+  if (!member.accessEnabled || member.status !== 'Ativo') {
+    return 'acesso_status_conta';
+  }
+  if (member.mustChangePassword) {
+    return 'acesso_login';
+  }
+  if (category === 'recepcionista') {
+    return 'recepcao_cadastro_fila';
+  }
+  if (category === 'caixa') {
+    return 'caixa_abertura_fechamento';
+  }
+  return 'patio_servicos';
+}
+
+function getStaffStatusSummary(member: StaffMember): string {
+  const parts = [
+    member.status,
+    member.accessEnabled ? 'Acesso liberado' : 'Acesso bloqueado',
+  ];
+  if (member.mustChangePassword) {
+    parts.push('Troca de senha pendente');
+  }
+  return parts.join(' \u{00B7} ');
+}
+
+function buildStaffWhatsAppIntentMessage(params: {
+  member: StaffMember;
+  metrics: StaffMetricsSnapshot;
+  intentId: StaffWhatsAppIntentId;
+  shopName: string;
+  sessionTempPassword?: string;
+}): string {
+  const { member, metrics, intentId, shopName, sessionTempPassword } = params;
+  const category = getStaffRoleCategory(member);
+  const firstName = member.name.trim().split(' ')[0] || member.name;
+  const cleanShopName = shopName.trim() || 'Lava-Jato';
+  const loginUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/login`
+      : 'https://lavafacil.app/login';
+  const commissionRule =
+    member.defaultCommissionPercent > 0
+      ? `${member.defaultCommissionPercent}% por serviço`
+      : '0% (diária fixa)';
+  const combinedNote = member.paymentNote.trim() || 'A combinar';
+
+  let blockBody = '';
+  switch (intentId) {
+    case 'acesso_login': {
+      const passwordLine = sessionTempPassword
+        ? `\u{1F511} *Senha provisória:* ${sessionTempPassword}`
+        : `\u{1F511} *Senha provisória:* `;
+      const mustChangeLine = member.mustChangePassword
+        ? `\u{26A0}\u{FE0F} *Importante:* Como a troca de senha está pendente, no 1º acesso o sistema vai pedir para você cadastrar uma senha pessoal nova.`
+        : `\u{2705} Seu acesso já está configurado para entrar normalmente no sistema.`;
+      const roleIntro =
+        category === 'recepcionista'
+          ? `Seguem os seus dados de acesso para atuar na *Recepção e Fila de Entrada* da *${cleanShopName}* no *LavaFácil*:`
+          : category === 'caixa'
+          ? `Seguem os seus dados de acesso para operar a *Frente de Caixa* da *${cleanShopName}* no *LavaFácil*:`
+          : `Seguem os seus dados de acesso ao painel da equipe da *${cleanShopName}* no *LavaFácil*:`;
+      blockBody = [
+        roleIntro,
+        ``,
+        `\u{1F517} *Link de acesso:* ${loginUrl}`,
+        `\u{1F464} *Usuário / Login:* @${member.username}`,
+        passwordLine,
+        ``,
+        mustChangeLine,
+      ].join('\n');
+      break;
+    }
+    case 'recepcao_cadastro_fila':
+      blockBody = [
+        `Alinhamento sobre a rotina de *Recepção, Cadastro e Fila de Entrada* na *${cleanShopName}*: \u{1F4CB}`,
+        ``,
+        `\u{2022} Receba o cliente na chegada e busque a placa no painel para abrir a OS rapidamente (ou cadastrar cliente e carro novos).`,
+        `\u{2022} Registre os serviços escolhidos e observações importantes do estado do veículo na entrada.`,
+        `\u{2022} Acompanhe a fila de entrada e atualize o status no pátio (*Aguardando*, *Lavando* e *Pronto* para o caixa).`,
+        ``,
+        `\u{1F697} Conte comigo se precisar priorizar algum atendimento na entrada!`,
+      ].join('\n');
+      break;
+    case 'recepcao_direcionamento':
+      blockBody = [
+        `Passando para alinhar o *Direcionamento de Lavadores* na *${cleanShopName}*: \u{1F9ED}`,
+        ``,
+        `\u{2022} Antes de distribuir a OS, confira no painel quem está *Livre* e quantos veículos cada lavador tem no pátio.`,
+        `\u{2022} Direcione ou ajuste o lavador responsável diretamente no card da fila para evitar gargalos no box.`,
+        `\u{2022} Sempre que precisar chamar um lavador para agilizar ou assumir um carro, use o atalho rápido de *WhatsApp* no painel.`,
+        ``,
+        `\u{1F4AC} Qualquer ajuste na equipe do turno, me avise por aqui!`,
+      ].join('\n');
+      break;
+    case 'caixa_abertura_fechamento':
+      blockBody = [
+        `Passando para alinhar a rotina de *Abertura e Fechamento de Caixa* do seu turno na *${cleanShopName}*! \u{1F4B3}`,
+        ``,
+        `\u{2022} Confira o saldo inicial/troco na abertura do caixa.`,
+        `\u{2022} Registre eventuais sangrias, reforços ou despesas do dia com descrição clara.`,
+        `\u{2022} Ao encerrar o expediente, valide os totais por forma de pagamento (Pix, Cartão e Dinheiro).`,
+        ``,
+        `\u{1F4CA} *Resumo atual no sistema:* ${metrics.activeCount} no pátio \u{00B7} ${metrics.completedCount} concluído(s).`,
+      ].join('\n');
+      break;
+    case 'caixa_atendimento_cobranca':
+      blockBody = [
+        `Alinhamento rápido sobre *Atendimento, Cobrança e Liberação* na *${cleanShopName}*: \u{1F9FE}`,
+        ``,
+        `Sempre confirme a forma de pagamento correta (Pix, Débito, Crédito ou Dinheiro) antes de concluir e liberar a saída do veículo no sistema, garantindo que o cliente receba o comprovante/aviso certinho.`,
+        ``,
+        `\u{1F697} *Movimento atual:* ${metrics.activeCount} veículo(s) no pátio \u{00B7} ${metrics.completedCount} atendimento(s) concluído(s).`,
+      ].join('\n');
+      break;
+    case 'patio_servicos':
+      blockBody =
+        metrics.activeCount > 0
+          ? `Passando para acompanhar os serviços no pátio da *${cleanShopName}*! \u{1F697}\u{1F4A7}\n\nNo momento você tem *${metrics.activeCount} veículo(s) no pátio* e *${metrics.completedCount} serviço(s) concluído(s)*. Me avise se precisar de apoio em algum atendimento ou priorização de entrega!`
+          : `Passando para acompanhar a rotina do pátio na *${cleanShopName}*! \u{1F697}\u{1F4A7}\n\nNo momento estamos com *${metrics.activeCount} veículo(s) no pátio* sob sua responsabilidade e *${metrics.completedCount} serviço(s) concluído(s)*. Seguimos prontos para as próximas entradas!`;
+      break;
+    case 'comissoes_fechamento':
+      blockBody = [
+        `Segue o resumo para conferência de *Comissões / Combinado* na *${cleanShopName}*: \u{1F4B0}`,
+        ``,
+        `\u{1F4CC} *Regra combinada:* ${commissionRule}`,
+        `\u{1F4DD} *Observação / Diária:* ${combinedNote}`,
+        ...(category === 'recepcionista'
+          ? []
+          : [
+              `\u{2705} *Serviços concluídos:* ${metrics.completedCount}`,
+              `\u{1F4B5} *Comissões acumuladas:* ${formatCurrencyBRL(metrics.totalCommission)}`,
+            ]),
+        ``,
+        `Qualquer dúvida sobre os valores ou combinado do fechamento, me responda por aqui!`,
+      ].join('\n');
+      break;
+    case 'acesso_status_conta':
+      if (!member.accessEnabled) {
+        blockBody = `Informando que o seu acesso ao sistema da *${cleanShopName}* está temporariamente *bloqueado*. \u{1F512}\n\nFale comigo por aqui para alinharmos os detalhes e realizarmos a liberação assim que possível.`;
+      } else if (member.status !== 'Ativo') {
+        blockBody = `Seu cadastro na *${cleanShopName}* consta atualmente como *${member.status}*. \u{2615}\n\nQuando for retornar ao turno ou precisar ajustar sua disponibilidade no sistema, me avise por aqui!`;
+      } else {
+        blockBody = `Seu acesso ao sistema da *${cleanShopName}* (@${member.username}) está *liberado e ativo*. \u{2705}\n\nSe precisar de redefinição de senha ou suporte para entrar, é só chamar por aqui.`;
+      }
+      break;
+    case 'escala_chamado':
+      blockBody =
+        category === 'recepcionista'
+          ? `Chamado rápido da *${cleanShopName}*! \u{1F552}\n\nConsegue confirmar seu horário de chegada e disponibilidade para a escala na *Recepção* hoje? Me dê um retorno por aqui assim que puder.`
+          : category === 'caixa'
+          ? `Chamado rápido da *${cleanShopName}*! \u{1F552}\n\nConsegue confirmar seu horário e disponibilidade para a escala na *Frente de Caixa* hoje? Me dê um retorno por aqui assim que puder.`
+          : `Chamado rápido da *${cleanShopName}*! \u{1F552}\n\nConsegue confirmar sua presença, horário de entrada e disponibilidade para a escala do pátio? Me responda por aqui assim que visualizar.`;
+      break;
+    case 'boas_vindas_equipe':
+      blockBody =
+        category === 'recepcionista'
+          ? `Seja muito bem-vindo(a) à equipe da *${cleanShopName}*! \u{1F389}\n\nNa *Recepção*, você será a porta de entrada da loja: acolhendo bem cada cliente, abrindo as OS com agilidade, acompanhando os alertas da fila e direcionando os veículos para os lavadores no *LavaFácil*. Conte com a gestão no dia a dia! \u{2728}`
+          : category === 'caixa'
+          ? `Seja muito bem-vindo(a) à equipe da *${cleanShopName}*! \u{1F389}\n\nNa *Frente de Caixa*, você será peça-chave no atendimento cordial aos clientes, conferência de recebimentos e agilidade na liberação dos veículos pelo *LavaFácil*. Conte com a gestão no dia a dia! \u{2728}`
+          : `Seja muito bem-vindo(a) à equipe da *${cleanShopName}*! \u{1F389}\n\nContamos com você para manter o padrão de qualidade no pátio, capricho nos detalhes de cada lavagem e atualização rápida dos serviços pelo *LavaFácil*. Bom trabalho com a gente! \u{1F697}\u{2728}`;
+      break;
+  }
+
+  return [
+    `Olá, *${firstName}*! Tudo bem? \u{1F44B}`,
+    ``,
+    blockBody,
+    ``,
+    `\u{1F4CB} *Resumo do colaborador:*`,
+    `\u{1F464} *Nome:* ${member.name}`,
+    `\u{1F6E0}\u{FE0F} *Função:* ${member.role}`,
+    `\u{1F511} *Login:* @${member.username}`,
+    `\u{2139}\u{FE0F} *Status:* ${getStaffStatusSummary(member)}`,
+    ``,
+    `Gestão *${cleanShopName}* \u{1F91D}`,
+  ].join('\n');
+}
 
 export function EquipeView() {
   const {
@@ -38,9 +382,9 @@ export function EquipeView() {
   // Form fields
   const [name, setName] = useState('');
   const [role, setRole] = useState<StaffRole>('Lavador');
-  const [perfil, setPerfil] = useState<'funcionario' | 'caixa' | 'admin'>(
-    'funcionario'
-  );
+  const [perfil, setPerfil] = useState<
+    'funcionario' | 'recepcionista' | 'caixa' | 'admin'
+  >('funcionario');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -53,6 +397,21 @@ export function EquipeView() {
   const [resetTempPass, setResetTempPass] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
   const [resetError, setResetError] = useState('');
+
+  // Senhas provisórias em memória da sessão atual (nunca persistidas)
+  const [sessionTempPasswords, setSessionTempPasswords] = useState<
+    Record<string, string>
+  >({});
+
+  // Modal Seletor de Mensagem WhatsApp do Funcionário
+  const [whatsappTarget, setWhatsappTarget] = useState<{
+    member: StaffMember;
+    metrics: StaffMetricsSnapshot;
+  } | null>(null);
+  const [whatsappIntentId, setWhatsappIntentId] =
+    useState<StaffWhatsAppIntentId>('patio_servicos');
+  const [whatsappDraftText, setWhatsappDraftText] = useState('');
+  const [copiedWhatsappDraft, setCopiedWhatsappDraft] = useState(false);
 
   if (!isAdmin) return null;
 
@@ -80,7 +439,10 @@ export function EquipeView() {
     setEditingMember(member);
     setName(member.name);
     setRole(member.role);
-    setPerfil(member.perfil || 'funcionario');
+    setPerfil(
+      member.perfil ||
+        (isRecepcionistaStaffMember(member) ? 'recepcionista' : 'funcionario')
+    );
     setPhone(member.phone);
     setEmail(member.email);
     setUsername(member.username);
@@ -149,6 +511,13 @@ export function EquipeView() {
           setFormError(res.error || 'Erro ao cadastrar.');
           return;
         }
+        const cleanUserKey = normalizeUsername(username);
+        if (cleanUserKey && password.trim()) {
+          setSessionTempPasswords((prev) => ({
+            ...prev,
+            [cleanUserKey]: password,
+          }));
+        }
         setSheetOpen(false);
       }
     } finally {
@@ -183,6 +552,15 @@ export function EquipeView() {
         setResetError(res.error || 'Não foi possível redefinir a senha.');
         return;
       }
+      if (!firebaseConfigured && resetTempPass.trim()) {
+        const cleanUserKey = normalizeUsername(editingMember.username);
+        if (cleanUserKey) {
+          setSessionTempPasswords((prev) => ({
+            ...prev,
+            [cleanUserKey]: resetTempPass,
+          }));
+        }
+      }
       setResetTempPass('');
       setEditingMember((prev) =>
         prev ? { ...prev, mustChangePassword: true } : prev
@@ -191,6 +569,97 @@ export function EquipeView() {
       setResetBusy(false);
     }
   };
+
+  const whatsappTargetCategory = useMemo<StaffRoleCategory>(
+    () =>
+      whatsappTarget
+        ? getStaffRoleCategory(whatsappTarget.member)
+        : 'patio',
+    [whatsappTarget]
+  );
+
+  const whatsappTargetOptions = useMemo(
+    () => getStaffIntentOptions(whatsappTargetCategory),
+    [whatsappTargetCategory]
+  );
+
+  const whatsappTargetRecommendedIntent = useMemo(
+    () =>
+      whatsappTarget
+        ? getStaffRecommendedIntent(
+            whatsappTarget.member,
+            whatsappTargetCategory
+          )
+        : 'patio_servicos',
+    [whatsappTarget, whatsappTargetCategory]
+  );
+
+  const whatsappLocalDigits = useMemo(
+    () => normalizeWhatsappLocalDigits(whatsappTarget?.member.phone),
+    [whatsappTarget]
+  );
+
+  const whatsappSendUrl = useMemo(
+    () => buildWhatsAppSendUrl(whatsappTarget?.member.phone, whatsappDraftText),
+    [whatsappTarget, whatsappDraftText]
+  );
+
+  const openStaffWhatsappModal = (
+    member: StaffMember,
+    metrics: StaffMetricsSnapshot
+  ) => {
+    const category = getStaffRoleCategory(member);
+    const recommended = getStaffRecommendedIntent(member, category);
+    const cleanUserKey = normalizeUsername(member.username);
+    setWhatsappTarget({ member, metrics });
+    setWhatsappIntentId(recommended);
+    setWhatsappDraftText(
+      buildStaffWhatsAppIntentMessage({
+        member,
+        metrics,
+        intentId: recommended,
+        shopName: state.shopSettings.name,
+        sessionTempPassword: cleanUserKey
+          ? sessionTempPasswords[cleanUserKey]
+          : undefined,
+      })
+    );
+    setCopiedWhatsappDraft(false);
+  };
+
+  const handleSelectStaffWhatsappIntent = (intentId: StaffWhatsAppIntentId) => {
+    if (!whatsappTarget) return;
+    const cleanUserKey = normalizeUsername(whatsappTarget.member.username);
+    setWhatsappIntentId(intentId);
+    setWhatsappDraftText(
+      buildStaffWhatsAppIntentMessage({
+        member: whatsappTarget.member,
+        metrics: whatsappTarget.metrics,
+        intentId,
+        shopName: state.shopSettings.name,
+        sessionTempPassword: cleanUserKey
+          ? sessionTempPasswords[cleanUserKey]
+          : undefined,
+      })
+    );
+    setCopiedWhatsappDraft(false);
+  };
+
+  const handleCopyStaffWhatsappDraft = async () => {
+    if (!whatsappDraftText.trim()) return;
+    try {
+      await navigator.clipboard.writeText(whatsappDraftText);
+      setCopiedWhatsappDraft(true);
+      showToast('Mensagem copiada para a área de transferência!');
+      window.setTimeout(() => {
+        setCopiedWhatsappDraft(false);
+      }, 2500);
+    } catch {
+      showToast('Não foi possível copiar automaticamente.', 'warning');
+    }
+  };
+
+  if (!isAdmin) return null;
 
   return (
     <div className="space-y-5">
@@ -264,21 +733,32 @@ export function EquipeView() {
                         {isAdmin ? ` · @${member.username}` : ''}
                       </p>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold ${
-                            member.perfil === 'caixa'
-                              ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                              : member.perfil === 'admin'
-                              ? 'border-accent/40 bg-accent/15 text-amber-800 dark:text-accent'
-                              : 'border-border bg-background/60 text-muted-foreground'
-                          }`}
-                        >
-                          {member.perfil === 'caixa'
-                            ? 'Acesso: Caixa'
-                            : member.perfil === 'admin'
-                            ? 'Acesso: Administrador'
-                            : 'Acesso: Funcionário'}
-                        </span>
+                        {(() => {
+                          const isRecepCard =
+                            member.perfil === 'recepcionista' ||
+                            isRecepcionistaStaffMember(member);
+                          return (
+                            <span
+                              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                                isRecepCard
+                                  ? 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                                  : member.perfil === 'caixa'
+                                  ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                  : member.perfil === 'admin'
+                                  ? 'border-accent/40 bg-accent/15 text-amber-800 dark:text-accent'
+                                  : 'border-border bg-background/60 text-muted-foreground'
+                              }`}
+                            >
+                              {isRecepCard
+                                ? 'Acesso: Recepcionista'
+                                : member.perfil === 'caixa'
+                                ? 'Acesso: Caixa'
+                                : member.perfil === 'admin'
+                                ? 'Acesso: Administrador'
+                                : 'Acesso: Funcionário'}
+                            </span>
+                          );
+                        })()}
                         {isAdmin && member.mustChangePassword && (
                           <span className="text-[11px] font-semibold text-amber-700 dark:text-accent">
                             · Troca de senha pendente
@@ -431,7 +911,21 @@ export function EquipeView() {
                       </button>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openStaffWhatsappModal(member, {
+                            activeCount,
+                            completedCount,
+                            totalCommission,
+                          })
+                        }
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        <span>WhatsApp</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => openEditSheet(member)}
@@ -504,18 +998,33 @@ export function EquipeView() {
               <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Função operacional
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {(
-                  ['Lavador', 'Polidor', 'Atendimento / Caixa'] as StaffRole[]
+                  [
+                    'Lavador',
+                    'Polidor',
+                    'Recepcionista',
+                    'Atendimento / Caixa',
+                  ] as StaffRole[]
                 ).map((r) => (
                   <button
                     key={r}
                     type="button"
                     onClick={() => {
                       setRole(r);
-                      if (r === 'Atendimento / Caixa' && !editingMember) {
-                        setPerfil('caixa');
-                        setCommissionPct('0');
+                      if (!editingMember) {
+                        if (r === 'Recepcionista') {
+                          setPerfil('recepcionista');
+                          setCommissionPct('0');
+                        } else if (r === 'Atendimento / Caixa') {
+                          setPerfil('caixa');
+                          setCommissionPct('0');
+                        } else {
+                          setPerfil('funcionario');
+                          if (commissionPct === '0') {
+                            setCommissionPct('15');
+                          }
+                        }
                       }
                     }}
                     className={`min-h-[46px] rounded-xl border px-2 text-xs font-bold transition-colors ${
@@ -534,13 +1043,18 @@ export function EquipeView() {
               <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Perfil de acesso no sistema *
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {(
                   [
                     {
                       id: 'funcionario' as const,
                       label: 'Funcionário',
                       hint: 'Pátio e lavagens',
+                    },
+                    {
+                      id: 'recepcionista' as const,
+                      label: 'Recepcionista',
+                      hint: 'Receber, cadastrar e direcionar',
                     },
                     {
                       id: 'caixa' as const,
@@ -558,7 +1072,7 @@ export function EquipeView() {
                     key={opt.id}
                     type="button"
                     onClick={() => setPerfil(opt.id)}
-                    className={`flex min-h-[54px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition-colors ${
+                    className={`flex min-h-[58px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition-colors ${
                       perfil === opt.id
                         ? 'border-emerald-500 bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950'
                         : 'border-border bg-background/60 text-foreground hover:border-primary/40'
@@ -566,7 +1080,7 @@ export function EquipeView() {
                   >
                     <span className="text-xs font-bold">{opt.label}</span>
                     <span
-                      className={`text-[10px] ${
+                      className={`mt-0.5 text-[10px] leading-tight ${
                         perfil === opt.id
                           ? 'text-emerald-100 dark:text-slate-900'
                           : 'text-muted-foreground'
@@ -786,6 +1300,218 @@ export function EquipeView() {
                 : 'Cadastrar Funcionário'}
             </button>
           </form>
+        </BottomSheet>
+      )}
+
+      {/* Seletor de Mensagem WhatsApp para Funcionário (Admin Only) */}
+      {isAdmin && (
+        <BottomSheet
+          open={Boolean(whatsappTarget)}
+          onClose={() => setWhatsappTarget(null)}
+          title="Enviar Mensagem para Funcionário"
+          subtitle="Escolha o objetivo conforme o perfil do colaborador e edite antes de abrir o WhatsApp"
+          maxWidthClass="sm:max-w-2xl"
+        >
+          {whatsappTarget && (
+            <div className="space-y-4">
+              {/* Cabeçalho limpo do colaborador */}
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-3">
+                <div className="min-w-0">
+                  <h3 className="font-display truncate text-base font-extrabold text-foreground">
+                    {whatsappTarget.member.name}
+                  </h3>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span className="font-semibold text-sky-700 dark:text-primary">
+                      {whatsappTarget.member.role}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-kpi text-foreground">
+                      @{whatsappTarget.member.username}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-kpi text-foreground">
+                      {formatPhoneDisplay(whatsappTarget.member.phone) ||
+                        'Telefone não informado'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    <span>
+                      {whatsappTargetCategory === 'recepcionista'
+                        ? 'Recepção / Entrada'
+                        : whatsappTargetCategory === 'caixa'
+                        ? 'Frente de Caixa'
+                        : 'Pátio / Operação'}
+                    </span>
+                    <span aria-hidden="true"> · </span>
+                    <span
+                      className={`font-semibold ${
+                        !whatsappTarget.member.accessEnabled ||
+                        whatsappTarget.member.status !== 'Ativo'
+                          ? 'text-rose-700 dark:text-rose-300'
+                          : whatsappTarget.member.mustChangePassword
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-emerald-700 dark:text-emerald-300'
+                      }`}
+                    >
+                      {getStaffStatusSummary(whatsappTarget.member)}
+                    </span>
+                  </p>
+                </div>
+                <div className="text-right text-[11px] text-muted-foreground">
+                  <span className="font-kpi font-bold text-foreground">
+                    {whatsappTarget.metrics.activeCount}
+                  </span>{' '}
+                  no pátio ·{' '}
+                  <span className="font-kpi font-bold text-foreground">
+                    {whatsappTarget.metrics.completedCount}
+                  </span>{' '}
+                  concluído(s)
+                </div>
+              </div>
+
+              {/* Grade compacta clicável (7 blocos para Recepcionista / Frente de Caixa | 6 para Pátio) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-foreground">
+                    {whatsappTargetCategory === 'recepcionista'
+                      ? 'Blocos para Recepcionista'
+                      : whatsappTargetCategory === 'caixa'
+                      ? 'Blocos para Frente de Caixa'
+                      : 'Blocos para Equipe de Pátio'}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Bloco recomendado marcado como Sugerido
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {whatsappTargetOptions.map((opt) => {
+                    const isSelected = whatsappIntentId === opt.id;
+                    const isSuggested =
+                      whatsappTargetRecommendedIntent === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSelectStaffWhatsappIntent(opt.id)}
+                        className={`flex min-h-[60px] flex-col items-start justify-between rounded-xl border px-3 py-2 text-left transition-colors ${
+                          isSelected
+                            ? 'border-emerald-500/70 bg-emerald-500/12 text-foreground'
+                            : 'border-border bg-surface/60 text-foreground hover:border-primary/45 hover:bg-surface'
+                        }`}
+                      >
+                        <div className="flex w-full items-start justify-between gap-1.5">
+                          <span className="text-xs leading-snug font-bold">
+                            {opt.title}
+                          </span>
+                          {isSuggested && (
+                            <span className="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                              Sugerido
+                            </span>
+                          )}
+                        </div>
+                        <span className="mt-0.5 text-[11px] leading-tight text-muted-foreground">
+                          {opt.subtitle}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Prévia Editável */}
+              <div className="space-y-1.5 border-t border-border pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="staff-whatsapp-draft"
+                    className="text-xs font-bold text-foreground"
+                  >
+                    Prévia da Mensagem (editável)
+                  </label>
+                  {whatsappIntentId === 'acesso_login' && (
+                    <span className="text-[11px] text-muted-foreground">
+                      {sessionTempPasswords[
+                        normalizeUsername(whatsappTarget.member.username)
+                      ]
+                        ? 'Senha provisória da sessão preenchida automaticamente.'
+                        : 'Digite a senha provisória na prévia antes de enviar, se necessário.'}
+                    </span>
+                  )}
+                </div>
+                <textarea
+                  id="staff-whatsapp-draft"
+                  value={whatsappDraftText}
+                  onChange={(e) => setWhatsappDraftText(e.target.value)}
+                  rows={9}
+                  className="luxury-input min-h-[190px] w-full resize-y rounded-xl p-3 font-sans text-xs leading-relaxed text-foreground"
+                />
+              </div>
+
+              {whatsappLocalDigits.length < 10 && (
+                <div className="flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                  <span>
+                    Telefone/WhatsApp do funcionário ausente ou inválido. Utilize{' '}
+                    <strong>Copiar Mensagem</strong> para enviar manualmente.
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+                <button
+                  type="button"
+                  onClick={() => setWhatsappTarget(null)}
+                  className="min-h-[44px] rounded-xl border border-border px-4 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  Fechar
+                </button>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={!whatsappDraftText.trim()}
+                    onClick={() => {
+                      void handleCopyStaffWhatsappDraft();
+                    }}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-xs font-bold whitespace-nowrap text-foreground transition-colors hover:border-primary/45 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {copiedWhatsappDraft ? (
+                      <Check className="h-4 w-4 text-emerald-500" />
+                    ) : (
+                      <Copy className="h-4 w-4" />
+                    )}
+                    <span>
+                      {copiedWhatsappDraft
+                        ? 'Mensagem Copiada!'
+                        : 'Copiar Mensagem'}
+                    </span>
+                  </button>
+
+                  {whatsappSendUrl ? (
+                    <a
+                      href={whatsappSendUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-600 px-5 text-xs font-extrabold whitespace-nowrap text-white shadow-sm transition-colors hover:bg-emerald-500"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      <span>Abrir no WhatsApp</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      title="Telefone inválido ou mensagem vazia"
+                      className="inline-flex min-h-[44px] cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-border bg-surface px-5 text-xs font-bold whitespace-nowrap text-muted-foreground opacity-60"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      <span>Abrir no WhatsApp</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </BottomSheet>
       )}
     </div>

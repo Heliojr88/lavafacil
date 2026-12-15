@@ -38,7 +38,6 @@ import {
   ShopSettings,
   StaffMember,
   StaffMessage,
-  StaffRole,
   SuperAdminCompanyProfile,
   Transaction,
   UserRole,
@@ -47,6 +46,11 @@ import {
   WhatsAppLeadRecord,
   WhatsAppLeadStatus,
 } from '../types/lavafacil';
+import {
+  resolveStaffRoleLabel,
+  resolveStaffUiPerfil,
+  toFirestoreUsuarioPerfil,
+} from '../utils/roles';
 import {
   auth,
   cleanFirestorePayload,
@@ -498,7 +502,7 @@ export function staffToUsuarioDoc(member: StaffMember, empresaId: string) {
     empresaId: targetEmpresaId,
     nome: member.name,
     usuario: member.username,
-    perfil: member.perfil || 'funcionario',
+    perfil: toFirestoreUsuarioPerfil(member.perfil),
     comissao: Number(member.defaultCommissionPercent) || 0,
     telefone: member.phone || '',
     ativo: Boolean(member.accessEnabled),
@@ -2787,14 +2791,8 @@ export function subscribeToLavaFacilCollections(
               id: parsed.id,
               empresaId: parsed.empresaId,
               name: parsed.nome,
-              role: (['Lavador', 'Polidor', 'Atendimento / Caixa'].includes(
-                parsed.cargo
-              )
-                ? parsed.cargo
-                : parsed.perfil === 'caixa'
-                ? 'Atendimento / Caixa'
-                : 'Lavador') as StaffRole,
-              perfil: parsed.perfil,
+              role: resolveStaffRoleLabel(parsed.cargo, parsed.perfil),
+              perfil: resolveStaffUiPerfil(parsed.perfil, parsed.cargo),
               phone: parsed.telefone,
               email: parsed.email,
               username: parsed.usuario,

@@ -18,6 +18,7 @@ export function ForcePasswordChangeScreen() {
   const {
     currentUser,
     activeEmpresa,
+    isRecepcionista,
     hasSessionInitialPassword,
     theme,
     toggleTheme,
@@ -48,6 +49,8 @@ export function ForcePasswordChangeScreen() {
       ? 'Administrador'
       : currentUser?.role === 'caixa'
       ? 'Caixa'
+      : isRecepcionista
+      ? 'Recepcionista'
       : 'Funcionário';
 
   const handleSubmit = async (e: React.FormEvent) => {

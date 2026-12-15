@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,6 +14,11 @@ import {
   formatPlateDisplay,
   normalizePlate,
 } from '../data/fipeCatalog';
+import {
+  getActiveYardCountByStaff,
+  getOrderedWasherStaff,
+  getPreferredDefaultWasherId,
+} from '../utils/roles';
 
 interface PlateQuickRegisterSheetProps {
   open: boolean;
@@ -35,7 +40,8 @@ export function PlateQuickRegisterSheet({
   initialPlate,
   onClose,
 }: PlateQuickRegisterSheetProps) {
-  const { state, registerAndStartWash, showToast } = useLavaFacil();
+  const { state, roleCapabilities, registerAndStartWash, showToast } =
+    useLavaFacil();
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
   // Step 1: Customer
@@ -58,6 +64,14 @@ export function PlateQuickRegisterSheet({
   const activeServices = state.serviceCatalog.filter((s) => s.active);
   const selectableServices =
     activeServices.length > 0 ? activeServices : state.serviceCatalog;
+  const activeYardCountByStaff = useMemo(
+    () => getActiveYardCountByStaff(state.orders),
+    [state.orders]
+  );
+  const orderedStaff = useMemo(
+    () => getOrderedWasherStaff(state.staff, activeYardCountByStaff),
+    [state.staff, activeYardCountByStaff]
+  );
   const wasOpenRef = useRef(false);
 
   useEffect(() => {
@@ -73,12 +87,15 @@ export function PlateQuickRegisterSheet({
       const firstSvc = selectableServices[0];
       setSelectedServiceIds(firstSvc ? [firstSvc.id] : []);
       setPrice(String(firstSvc?.defaultPrice ?? 50));
-      const activeStaff = state.staff.filter((s) => s.status === 'Ativo');
-      setStaffId(activeStaff.length > 0 ? activeStaff[0].id : '');
+      setStaffId(
+        getPreferredDefaultWasherId(state.staff, activeYardCountByStaff)
+      );
       setNotes('');
     }
     wasOpenRef.current = open;
   }, [open, initialPlate]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!open || !roleCapabilities.canOpenOrders) return null;
 
   const handleToggleService = (serviceId: string) => {
     const exists = selectedServiceIds.includes(serviceId);
@@ -447,11 +464,20 @@ export function PlateQuickRegisterSheet({
                 className="luxury-input w-full min-h-[48px] rounded-xl px-3 text-sm font-medium"
               >
                 <option value="">Definir depois</option>
-                {state.staff.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.name} ({member.status === 'Folga' ? 'Folga' : member.role})
-                  </option>
-                ))}
+                {orderedStaff.map((member) => {
+                  const loadCount = activeYardCountByStaff[member.id] || 0;
+                  const loadLabel =
+                    member.status === 'Folga'
+                      ? `Folga · ${member.role}`
+                      : `${member.role} · ${
+                          loadCount === 0 ? 'Livre' : `${loadCount} no pátio`
+                        }`;
+                  return (
+                    <option key={member.id} value={member.id}>
+                      {member.name} ({loadLabel})
+                    </option>
+                  );
+                })}
                 <option value={state.adminProfile.id}>
                   {state.adminProfile.name} (Administrador)
                 </option>

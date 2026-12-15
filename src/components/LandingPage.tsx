@@ -346,15 +346,15 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
       selectedPlan === 'gestao_total'
         ? 'Gestão Total Pro (R$ 79,90/mês)'
         : 'Pátio Organizado (R$ 49,90/mês)';
-    const cnpjLine = cleanCnpj ? `\n• *CNPJ:* ${cleanCnpj}` : '';
+    const cnpjLine = cleanCnpj ? `\n\u{2022} *CNPJ:* ${cleanCnpj}` : '';
     const message =
       `Olá! Gostaria de contratar o *LavaFácil* para o meu lava-jato.\n\n` +
-      `• *Plano escolhido:* ${planLabel}\n` +
-      `• *Nome do lava-jato:* ${cleanShop}` +
+      `\u{2022} *Plano escolhido:* ${planLabel}\n` +
+      `\u{2022} *Nome do lava-jato:* ${cleanShop}` +
       `${cnpjLine}\n` +
-      `• *WhatsApp de contato:* ${cleanWhatsapp}\n` +
-      `• *E-mail:* ${cleanEmail}\n\n` +
-      `✅ Confirmo o aceite dos *Termos de Uso* e da *Política de Privacidade (LGPD)*.`;
+      `\u{2022} *WhatsApp de contato:* ${cleanWhatsapp}\n` +
+      `\u{2022} *E-mail:* ${cleanEmail}\n\n` +
+      `\u{2705} Confirmo o aceite dos *Termos de Uso* e da *Política de Privacidade (LGPD)*.`;
 
     return buildCommercialWhatsAppUrl(message);
   }, [leadShopName, leadCnpj, leadWhatsapp, leadEmail, selectedPlan]);

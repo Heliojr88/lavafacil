@@ -84,6 +84,13 @@ import {
   verifyPasswordAsync,
 } from '../utils/auth';
 import {
+  getRoleCapabilities,
+  isRecepcionistaCargo,
+  resolveStaffRoleLabel,
+  RoleCapabilities,
+  toFirestoreUsuarioPerfil,
+} from '../utils/roles';
+import {
   computeDueAtIsoFromYmd,
   computeRenewedDueDateYmd,
   getEmpresaPlanNumericPrice,
@@ -307,7 +314,10 @@ interface LavaFacilContextValue {
   currentUser: AuthenticatedUser | null;
   isAdmin: boolean;
   isCaixa: boolean;
+  isRecepcionista: boolean;
+  isFuncionarioOperacional: boolean;
   isSuperAdmin: boolean;
+  roleCapabilities: RoleCapabilities;
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
   theme: ThemeMode;
@@ -419,6 +429,17 @@ interface LavaFacilContextValue {
     customer: Customer | undefined;
     orders: WashOrder[];
   } | null;
+  updateCustomerVehicleBasicData: (params: {
+    vehicleId: string;
+    customerId: string;
+    customerName: string;
+    customerPhone: string;
+    plate: string;
+    model: string;
+    color: string;
+    orderId?: string;
+    orderNotes?: string;
+  }) => Promise<{ ok: boolean; error?: string; updatedPlate?: string }>;
   registerAndStartWash: (payload: RegisterAndWashPayload) => WashOrder;
   startWashForExistingVehicle: (params: {
     vehicleId: string;
@@ -480,7 +501,7 @@ interface LavaFacilContextValue {
   addStaffMember: (params: {
     name: string;
     role: StaffRole;
-    perfil?: 'funcionario' | 'caixa' | 'admin';
+    perfil?: 'funcionario' | 'recepcionista' | 'caixa' | 'admin';
     phone: string;
     email: string;
     username: string;
@@ -493,7 +514,7 @@ interface LavaFacilContextValue {
     id: string;
     name: string;
     role: StaffRole;
-    perfil?: 'funcionario' | 'caixa' | 'admin';
+    perfil?: 'funcionario' | 'recepcionista' | 'caixa' | 'admin';
     phone: string;
     email: string;
     username: string;
@@ -1412,15 +1433,10 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           email: authUsuarioDoc.email,
           phone: authUsuarioDoc.telefone,
           role: session.role,
-          staffRoleLabel: ([
-            'Lavador',
-            'Polidor',
-            'Atendimento / Caixa',
-          ].includes(authUsuarioDoc.cargo)
-            ? authUsuarioDoc.cargo
-            : session.role === 'caixa'
-            ? 'Atendimento / Caixa'
-            : 'Lavador') as StaffRole,
+          staffRoleLabel: resolveStaffRoleLabel(
+            authUsuarioDoc.cargo,
+            session.role
+          ),
           mustChangePassword: Boolean(authUsuarioDoc.mustChangePassword),
         };
       }
@@ -1440,9 +1456,15 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     superAdminCompany.responsavelTelefone,
   ]);
 
-  const isSuperAdmin = currentUser?.role === 'super_admin';
-  const isAdmin = currentUser?.role === 'admin';
-  const isCaixa = currentUser?.role === 'caixa';
+  const roleCapabilities = useMemo(
+    () => getRoleCapabilities(currentUser),
+    [currentUser]
+  );
+  const isSuperAdmin = roleCapabilities.isSuperAdmin;
+  const isAdmin = roleCapabilities.isAdmin;
+  const isCaixa = roleCapabilities.isCaixa;
+  const isRecepcionista = roleCapabilities.isRecepcionista;
+  const isFuncionarioOperacional = roleCapabilities.isFuncionarioOperacional;
   const mustChangePassword = Boolean(
     currentUser && currentUser.mustChangePassword
   );
@@ -2970,7 +2992,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           empresaId: emp.id,
           nome: m.name,
           usuario: m.username,
-          perfil: m.perfil || 'funcionario',
+          perfil: toFirestoreUsuarioPerfil(m.perfil),
           comissao: m.defaultCommissionPercent,
           telefone: m.phone,
           ativo: m.accessEnabled,
@@ -3883,6 +3905,8 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     (plateQuery: string) => {
       if (
         mustChangePassword ||
+        isSuperAdmin ||
+        isFuncionarioOperacional ||
         !currentEmpresaId ||
         currentEmpresaId === SEED_PLATFORM_EMPRESA_ID
       ) {
@@ -3912,7 +3936,242 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         );
       return { vehicle, customer, orders };
     },
-    [currentEmpresaId, state.vehicles, state.customers, state.orders]
+    [
+      mustChangePassword,
+      isSuperAdmin,
+      isFuncionarioOperacional,
+      currentEmpresaId,
+      state.vehicles,
+      state.customers,
+      state.orders,
+    ]
+  );
+
+  const updateCustomerVehicleBasicData = useCallback(
+    async (params: {
+      vehicleId: string;
+      customerId: string;
+      customerName: string;
+      customerPhone: string;
+      plate: string;
+      model: string;
+      color: string;
+      orderId?: string;
+      orderNotes?: string;
+    }): Promise<{ ok: boolean; error?: string; updatedPlate?: string }> => {
+      if (
+        mustChangePassword ||
+        !roleCapabilities.canEditCustomerVehicle ||
+        !currentEmpresaId ||
+        currentEmpresaId === SEED_PLATFORM_EMPRESA_ID
+      ) {
+        return {
+          ok: false,
+          error: 'Sem permissão para editar dados do cliente ou veículo.',
+        };
+      }
+
+      const existingVehicle = state.vehicles.find(
+        (v) =>
+          v.id === params.vehicleId &&
+          (!v.empresaId || v.empresaId === currentEmpresaId)
+      );
+      if (!existingVehicle) {
+        return { ok: false, error: 'Veículo não encontrado.' };
+      }
+
+      const targetCustomerId = params.customerId || existingVehicle.customerId;
+      const existingCustomer = state.customers.find(
+        (c) =>
+          c.id === targetCustomerId &&
+          (!c.empresaId || c.empresaId === currentEmpresaId)
+      );
+
+      const cleanName = params.customerName.trim().slice(0, 120);
+      const cleanPhone = params.customerPhone.trim().slice(0, 40);
+      const cleanPlate = normalizePlate(params.plate);
+      const cleanModel = params.model.trim().slice(0, 120);
+      const cleanColor = params.color.trim().slice(0, 60) || 'Não informada';
+
+      if (!cleanName) {
+        return { ok: false, error: 'Informe o nome do cliente.' };
+      }
+      if (cleanPlate.length < 7) {
+        return {
+          ok: false,
+          error: 'Informe a placa completa com 7 letras e números.',
+        };
+      }
+      if (!cleanModel) {
+        return { ok: false, error: 'Informe o modelo do veículo.' };
+      }
+
+      const duplicateVehicle = state.vehicles.find(
+        (v) =>
+          v.id !== existingVehicle.id &&
+          v.plate === cleanPlate &&
+          (!v.empresaId || v.empresaId === currentEmpresaId)
+      );
+      if (duplicateVehicle) {
+        return {
+          ok: false,
+          error: `Já existe outro veículo cadastrado com a placa ${formatPlateDisplay(
+            cleanPlate
+          )}.`,
+        };
+      }
+
+      const now = new Date().toISOString();
+      const updatedCustomer: Customer = existingCustomer
+        ? {
+            ...existingCustomer,
+            empresaId: currentEmpresaId,
+            name: cleanName,
+            phone: cleanPhone,
+          }
+        : {
+            id: targetCustomerId,
+            empresaId: currentEmpresaId,
+            name: cleanName,
+            phone: cleanPhone,
+            cpf: 'Não informado',
+            email: 'Não informado',
+            createdAt: now,
+          };
+
+      const updatedVehicle: Vehicle = {
+        ...existingVehicle,
+        empresaId: currentEmpresaId,
+        plate: cleanPlate,
+        model: cleanModel,
+        color: cleanColor,
+      };
+
+      const plateChanged = cleanPlate !== existingVehicle.plate;
+      const actorName =
+        (currentUser?.name || 'Equipe').trim().slice(0, 120) || 'Equipe';
+      const targetOrder = params.orderId
+        ? state.orders.find(
+            (o) =>
+              o.id === params.orderId &&
+              o.status !== 'Concluído' &&
+              o.status !== 'Estornado' &&
+              o.status !== 'Cancelado'
+          )
+        : undefined;
+      const cleanNotes =
+        params.orderNotes !== undefined
+          ? params.orderNotes.trim().slice(0, 400) || undefined
+          : undefined;
+      const notesChanged = Boolean(
+        targetOrder &&
+          params.orderNotes !== undefined &&
+          (targetOrder.notes || undefined) !== cleanNotes
+      );
+
+      setState((prev) => {
+        const customerExists = prev.customers.some(
+          (c) => c.id === updatedCustomer.id
+        );
+        const nextCustomers = customerExists
+          ? prev.customers.map((c) =>
+              c.id === updatedCustomer.id ? updatedCustomer : c
+            )
+          : [updatedCustomer, ...prev.customers];
+
+        const nextVehicles = prev.vehicles.map((v) =>
+          v.id === updatedVehicle.id ? updatedVehicle : v
+        );
+
+        const nextOrders = prev.orders.map((o) => {
+          const isOpen =
+            o.status !== 'Concluído' &&
+            o.status !== 'Estornado' &&
+            o.status !== 'Cancelado';
+          if (!isOpen) return o;
+          const matchesVehicle = o.vehicleId === updatedVehicle.id;
+          const isTargetOrder = Boolean(targetOrder && o.id === targetOrder.id);
+          if (!matchesVehicle && !isTargetOrder) return o;
+          return {
+            ...o,
+            ...(matchesVehicle && plateChanged ? { plate: cleanPlate } : {}),
+            ...(isTargetOrder && notesChanged ? { notes: cleanNotes } : {}),
+            updatedAt: now,
+            updatedByName: actorName,
+          };
+        });
+
+        return {
+          ...prev,
+          customers: nextCustomers,
+          vehicles: nextVehicles,
+          orders: nextOrders,
+        };
+      });
+
+      if (isFirebaseConfigured) {
+        await saveClienteVeiculoToFirestore(
+          updatedVehicle,
+          updatedCustomer,
+          currentEmpresaId
+        );
+
+        // Na regra do Firestore, apenas Admin pode alterar `plate` em atendimentos;
+        // Recepcionista atualiza `clientes_veiculos` (permitido) e pode atualizar `notes` do atendimento aberto.
+        if (plateChanged && isAdmin) {
+          const openOrdersForVehicle = state.orders.filter(
+            (o) =>
+              o.vehicleId === updatedVehicle.id &&
+              o.status !== 'Concluído' &&
+              o.status !== 'Estornado' &&
+              o.status !== 'Cancelado'
+          );
+          for (const ord of openOrdersForVehicle) {
+            const isTargetOrder = Boolean(
+              targetOrder && ord.id === targetOrder.id
+            );
+            await updateAtendimentoTransactional({
+              orderId: ord.id,
+              empresaId: currentEmpresaId,
+              expectedVersion: ord.version ?? 1,
+              requireNonTerminal: true,
+              updater: (cur) => ({
+                ...cur,
+                plate: cleanPlate,
+                ...(isTargetOrder && notesChanged ? { notes: cleanNotes } : {}),
+                updatedByName: actorName,
+              }),
+            });
+          }
+        } else if (notesChanged && targetOrder) {
+          await updateAtendimentoTransactional({
+            orderId: targetOrder.id,
+            empresaId: currentEmpresaId,
+            expectedVersion: targetOrder.version ?? 1,
+            requireNonTerminal: true,
+            updater: (cur) => ({
+              ...cur,
+              notes: cleanNotes,
+              updatedByName: actorName,
+            }),
+          });
+        }
+      }
+
+      showToast('Dados do cliente e veículo atualizados!');
+      return { ok: true, updatedPlate: cleanPlate };
+    },
+    [
+      mustChangePassword,
+      roleCapabilities.canEditCustomerVehicle,
+      currentEmpresaId,
+      state.vehicles,
+      state.customers,
+      state.orders,
+      currentUser?.name,
+      isAdmin,
+      showToast,
+    ]
   );
 
   const registerAndStartWash = useCallback(
@@ -3968,10 +4227,17 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
 
       if (
         mustChangePassword ||
+        !roleCapabilities.canOpenOrders ||
         !currentEmpresaId ||
         currentEmpresaId === SEED_PLATFORM_EMPRESA_ID ||
         isSuperAdmin
       ) {
+        if (!mustChangePassword && !roleCapabilities.canOpenOrders) {
+          showToast(
+            'Sem permissão para cadastrar veículos ou abrir atendimentos.',
+            'warning'
+          );
+        }
         return newOrder;
       }
 
@@ -3995,6 +4261,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     },
     [
       mustChangePassword,
+      roleCapabilities.canOpenOrders,
       currentUser?.name,
       currentEmpresaId,
       isSuperAdmin,
@@ -4013,11 +4280,17 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     }): WashOrder | null => {
       if (
         mustChangePassword ||
-        isCaixa ||
+        !roleCapabilities.canOpenOrders ||
         isSuperAdmin ||
         !currentEmpresaId ||
         currentEmpresaId === SEED_PLATFORM_EMPRESA_ID
       ) {
+        if (!mustChangePassword && !roleCapabilities.canOpenOrders) {
+          showToast(
+            'Sem permissão para iniciar atendimentos no pátio.',
+            'warning'
+          );
+        }
         return null;
       }
       const vehicle = state.vehicles.find(
@@ -4062,7 +4335,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     },
     [
       mustChangePassword,
-      isCaixa,
+      roleCapabilities.canOpenOrders,
       isSuperAdmin,
       currentUser?.name,
       currentEmpresaId,
@@ -4073,7 +4346,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
 
   const advanceOrderStatus = useCallback(
     async (orderId: string, nextStatus: WashStatus) => {
-      if (mustChangePassword || isCaixa) return;
+      if (mustChangePassword || isSuperAdmin || isCaixa) return;
       if (
         nextStatus === 'Concluído' ||
         nextStatus === 'Estornado' ||
@@ -4083,6 +4356,15 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
 
       const target = state.orders.find((o) => o.id === orderId);
       if (!target) return;
+
+      if (isFuncionarioOperacional && target.staffId !== currentUser?.id) {
+        showToast(
+          'Você só pode atualizar o andamento dos veículos atribuídos a você.',
+          'warning'
+        );
+        return;
+      }
+
       if (
         target.status === 'Concluído' ||
         target.status === 'Estornado' ||
@@ -4156,12 +4438,27 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       };
       showToast(`Veículo ${labels[nextStatus]}!`, 'info');
     },
-    [isCaixa, state.orders, currentEmpresaId, currentUser?.name, showToast]
+    [
+      mustChangePassword,
+      isSuperAdmin,
+      isCaixa,
+      isFuncionarioOperacional,
+      state.orders,
+      currentEmpresaId,
+      currentUser?.id,
+      currentUser?.name,
+      showToast,
+    ]
   );
 
   const assignOrderStaff = useCallback(
     async (orderId: string, staffId: string, commissionPercent: number) => {
-      if (mustChangePassword || isCaixa) return;
+      if (mustChangePassword || !roleCapabilities.canAssignWasher) {
+        if (!mustChangePassword && currentUser) {
+          showToast('Sem permissão para direcionar o lavador.', 'warning');
+        }
+        return;
+      }
       const target = state.orders.find((o) => o.id === orderId);
       if (!target) return;
       if (
@@ -4221,7 +4518,14 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       }
       showToast('Responsável atualizado no serviço.', 'info');
     },
-    [isCaixa, state.orders, currentEmpresaId, currentUser?.name, showToast]
+    [
+      mustChangePassword,
+      roleCapabilities.canAssignWasher,
+      currentUser,
+      state.orders,
+      currentEmpresaId,
+      showToast,
+    ]
   );
 
   const addOrderServices = useCallback(
@@ -4229,7 +4533,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       orderId: string,
       additions: { name: string; price: number }[]
     ): Promise<{ ok: boolean; error?: string }> => {
-      if (mustChangePassword || isCaixa || isSuperAdmin) {
+      if (mustChangePassword || !roleCapabilities.canAddOrderServices) {
         return {
           ok: false,
           error: 'Sem permissão para adicionar serviços neste atendimento.',
@@ -4336,7 +4640,14 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       );
       return { ok: true };
     },
-    [isCaixa, isSuperAdmin, state.orders, currentUser?.name, currentEmpresaId, showToast]
+    [
+      mustChangePassword,
+      roleCapabilities.canAddOrderServices,
+      state.orders,
+      currentUser?.name,
+      currentEmpresaId,
+      showToast,
+    ]
   );
 
   const cancelOrder = useCallback(
@@ -4344,7 +4655,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       orderId: string,
       reason?: string
     ): Promise<{ ok: boolean; error?: string }> => {
-      if (mustChangePassword || isCaixa || isSuperAdmin) {
+      if (mustChangePassword || !roleCapabilities.canCancelOpenOrder) {
         return {
           ok: false,
           error: 'Sem permissão para cancelar atendimentos do pátio.',
@@ -4432,7 +4743,14 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       showToast('Atendimento cancelado e removido da fila do pátio.', 'info');
       return { ok: true };
     },
-    [isCaixa, isSuperAdmin, state.orders, currentUser?.name, currentEmpresaId, showToast]
+    [
+      mustChangePassword,
+      roleCapabilities.canCancelOpenOrder,
+      state.orders,
+      currentUser?.name,
+      currentEmpresaId,
+      showToast,
+    ]
   );
 
   const authorizeAdminDiscount = useCallback(
@@ -5087,7 +5405,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     async (params: {
       name: string;
       role: StaffRole;
-      perfil?: 'funcionario' | 'caixa' | 'admin';
+      perfil?: 'funcionario' | 'recepcionista' | 'caixa' | 'admin';
       phone: string;
       email: string;
       username: string;
@@ -5181,7 +5499,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       id: string;
       name: string;
       role: StaffRole;
-      perfil?: 'funcionario' | 'caixa' | 'admin';
+      perfil?: 'funcionario' | 'recepcionista' | 'caixa' | 'admin';
       phone: string;
       email: string;
       username: string;
@@ -5640,7 +5958,10 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         currentUser,
         isAdmin,
         isCaixa,
+        isRecepcionista,
+        isFuncionarioOperacional,
         isSuperAdmin,
+        roleCapabilities,
         activeTab,
         setActiveTab,
         theme,
@@ -5675,6 +5996,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         changeOwnPassword,
         updateShopSettings,
         findByPlate,
+        updateCustomerVehicleBasicData,
         registerAndStartWash,
         startWashForExistingVehicle,
         advanceOrderStatus,

@@ -126,7 +126,11 @@ export type ServiceType = string;
 
 export type PaymentMethod = string;
 
-export type StaffRole = 'Lavador' | 'Polidor' | 'Atendimento / Caixa';
+export type StaffRole =
+  | 'Lavador'
+  | 'Polidor'
+  | 'Recepcionista'
+  | 'Atendimento / Caixa';
 
 export type StaffStatus = 'Ativo' | 'Folga';
 
@@ -299,7 +303,7 @@ export interface StaffMember {
   empresaId?: string;
   name: string;
   role: StaffRole;
-  perfil?: 'funcionario' | 'caixa' | 'admin';
+  perfil?: 'funcionario' | 'recepcionista' | 'caixa' | 'admin';
   phone: string;
   email: string;
   username: string;

@@ -1,33 +1,49 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Car,
   Check,
   Clock,
+  Pencil,
   Phone,
   Play,
   User,
 } from 'lucide-react';
 import { BottomSheet } from './BottomSheet';
+import { EditCustomerVehicleTarget } from './EditCustomerVehicleSheet';
 import { useLavaFacil } from '../context/LavaFacilContext';
 import {
   formatCurrencyBRL,
   formatPhoneDisplay,
   formatPlateDisplay,
 } from '../data/fipeCatalog';
+import {
+  getActiveYardCountByStaff,
+  getOrderedWasherStaff,
+  getPreferredDefaultWasherId,
+  isOperationalWasherMember,
+} from '../utils/roles';
 
 interface ExistingVehicleSheetProps {
   plateQuery: string | null;
   onClose: () => void;
   onOpenComplete: (orderId: string) => void;
+  onOpenEdit?: (target: EditCustomerVehicleTarget) => void;
 }
 
 export function ExistingVehicleSheet({
   plateQuery,
   onClose,
   onOpenComplete,
+  onOpenEdit,
 }: ExistingVehicleSheetProps) {
-  const { state, isAdmin, findByPlate, startWashForExistingVehicle, showToast } =
-    useLavaFacil();
+  const {
+    state,
+    isAdmin,
+    roleCapabilities,
+    findByPlate,
+    startWashForExistingVehicle,
+    showToast,
+  } = useLavaFacil();
 
   const result = plateQuery ? findByPlate(plateQuery) : null;
   const latestOrder = result?.orders[0];
@@ -41,6 +57,14 @@ export function ExistingVehicleSheet({
   const activeServices = state.serviceCatalog.filter((s) => s.active);
   const selectableServices =
     activeServices.length > 0 ? activeServices : state.serviceCatalog;
+  const activeYardCountByStaff = useMemo(
+    () => getActiveYardCountByStaff(state.orders),
+    [state.orders]
+  );
+  const orderedStaff = useMemo(
+    () => getOrderedWasherStaff(state.staff, activeYardCountByStaff),
+    [state.staff, activeYardCountByStaff]
+  );
 
   useEffect(() => {
     if (result) {
@@ -56,16 +80,21 @@ export function ExistingVehicleSheet({
         .filter((s) => initialIds.includes(s.id))
         .reduce((sum, s) => sum + s.defaultPrice, 0);
       setPrice(String(latestOrder?.price ?? (matchedSum || fallbackSvc?.defaultPrice || 50)));
-      const activeStaff = state.staff.filter((s) => s.status === 'Ativo');
-      const preferredStaff =
-        latestOrder?.staffId || (activeStaff[0] ? activeStaff[0].id : '');
+      const prevStaff = state.staff.find((s) => s.id === latestOrder?.staffId);
+      const canReusePrev =
+        Boolean(prevStaff) &&
+        prevStaff?.status === 'Ativo' &&
+        (prevStaff ? isOperationalWasherMember(prevStaff) : false);
+      const preferredStaff = canReusePrev
+        ? prevStaff!.id
+        : getPreferredDefaultWasherId(state.staff, activeYardCountByStaff);
       setStaffId(preferredStaff);
       setNotes('');
       setShowCustomForm(false);
     }
   }, [plateQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!plateQuery || !result) return null;
+  if (!plateQuery || !result || !roleCapabilities.canOpenOrders) return null;
 
   const { vehicle, customer, orders } = result;
   const activeOrder = orders.find(
@@ -88,8 +117,16 @@ export function ExistingVehicleSheet({
     50;
 
   const handleQuickOneClickStart = () => {
-    const activeStaff = state.staff.find((s) => s.status === 'Ativo');
-    const chosenStaffId = latestOrder?.staffId || activeStaff?.id;
+    const prevStaff = state.staff.find((s) => s.id === latestOrder?.staffId);
+    const canReusePrev =
+      Boolean(prevStaff) &&
+      prevStaff?.status === 'Ativo' &&
+      (prevStaff ? isOperationalWasherMember(prevStaff) : false);
+    const chosenStaffId =
+      (canReusePrev
+        ? prevStaff!.id
+        : getPreferredDefaultWasherId(state.staff, activeYardCountByStaff)) ||
+      undefined;
     const comm =
       state.staff.find((s) => s.id === chosenStaffId)?.defaultCommissionPercent ??
       0;
@@ -168,6 +205,23 @@ export function ExistingVehicleSheet({
                 </span>
               </div>
             </div>
+
+            {roleCapabilities.canEditCustomerVehicle && onOpenEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenEdit({
+                    vehicleId: vehicle.id,
+                    customerId: customer?.id || vehicle.customerId,
+                    orderId: activeOrder?.id,
+                  });
+                }}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-bold text-foreground transition-colors hover:border-primary/45 hover:bg-primary/10"
+              >
+                <Pencil className="h-3.5 w-3.5 text-sky-600 dark:text-primary" />
+                <span>Editar dados</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -293,11 +347,20 @@ export function ExistingVehicleSheet({
                   className="luxury-input w-full min-h-[46px] rounded-xl px-2.5 text-sm"
                 >
                   <option value="">Definir depois</option>
-                  {state.staff.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
+                  {orderedStaff.map((m) => {
+                    const loadCount = activeYardCountByStaff[m.id] || 0;
+                    const loadLabel =
+                      m.status === 'Folga'
+                        ? `Folga · ${m.role}`
+                        : `${m.role} · ${
+                            loadCount === 0 ? 'Livre' : `${loadCount} no pátio`
+                          }`;
+                    return (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({loadLabel})
+                      </option>
+                    );
+                  })}
                   <option value={state.adminProfile.id}>
                     {state.adminProfile.name} (Administrador)
                   </option>
@@ -360,7 +423,7 @@ export function ExistingVehicleSheet({
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {dateText} · {ord.status}
-                      {ord.paymentMethod ? ` · ${ord.paymentMethod}` : ''}
+                      {isAdmin && ord.paymentMethod ? ` · ${ord.paymentMethod}` : ''}
                       {staffName ? ` · ${staffName}` : ''}
                     </p>
                   </div>

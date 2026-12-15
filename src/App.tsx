@@ -81,6 +81,7 @@ function LavaFacilShell() {
     isPro,
     isAdmin,
     isCaixa,
+    isRecepcionista,
     isSuperAdmin,
     mustChangePassword,
     activeTab,
@@ -311,7 +312,13 @@ function LavaFacilShell() {
   };
 
   const firstName = currentUser?.name.split(' ')[0] || 'Usuário';
-  const shortRole = isAdmin ? 'Administrador' : isCaixa ? 'Caixa' : 'Funcionário';
+  const shortRole = isAdmin
+    ? 'Administrador'
+    : isCaixa
+    ? 'Caixa'
+    : isRecepcionista
+    ? 'Recepcionista'
+    : 'Funcionário';
 
   const isEmpresaLocked =
     Boolean(currentUser) &&

@@ -14,7 +14,7 @@ export function AddOrderServicesSheet({
   order,
   onClose,
 }: AddOrderServicesSheetProps) {
-  const { state, addOrderServices } = useLavaFacil();
+  const { state, roleCapabilities, addOrderServices } = useLavaFacil();
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [showCustom, setShowCustom] = useState(false);
   const [customName, setCustomName] = useState('');
@@ -47,9 +47,10 @@ export function AddOrderServicesSheet({
       .filter(Boolean);
   }, [order?.serviceType]);
 
-  if (!order) return null;
+  if (!order || !roleCapabilities.canAddOrderServices) return null;
 
   const vehicle = state.vehicles.find((v) => v.id === order.vehicleId);
+  const displayPlate = vehicle?.plate || order.plate;
 
   const selectedCatalogItems = selectableServices.filter((s) =>
     selectedServiceIds.includes(s.id)
@@ -113,7 +114,7 @@ export function AddOrderServicesSheet({
       open={Boolean(order)}
       onClose={onClose}
       title="Adicionar Mais Serviços"
-      subtitle={`${formatPlateDisplay(order.plate)} · ${vehicle?.model || 'Veículo'}`}
+      subtitle={`${formatPlateDisplay(displayPlate)} · ${vehicle?.model || 'Veículo'}`}
     >
       <form onSubmit={handleConfirm} className="space-y-4">
         {/* Current order summary */}

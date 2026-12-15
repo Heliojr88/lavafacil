@@ -24,13 +24,13 @@ export const OPERATOR_LEGAL_INFO = {
 } as const;
 
 export function buildSupportWhatsAppUrl(message: string): string {
-  return `https://wa.me/${OPERATOR_LEGAL_INFO.supportWhatsappDigits}?text=${encodeURIComponent(
-    message
-  )}`;
+  return `https://api.whatsapp.com/send?phone=${
+    OPERATOR_LEGAL_INFO.supportWhatsappDigits
+  }&text=${encodeURIComponent(message)}`;
 }
 
 export function buildCommercialWhatsAppUrl(message: string): string {
-  return `https://wa.me/${OPERATOR_LEGAL_INFO.commercialWhatsappDigits}?text=${encodeURIComponent(
-    message
-  )}`;
+  return `https://api.whatsapp.com/send?phone=${
+    OPERATOR_LEGAL_INFO.commercialWhatsappDigits
+  }&text=${encodeURIComponent(message)}`;
 }

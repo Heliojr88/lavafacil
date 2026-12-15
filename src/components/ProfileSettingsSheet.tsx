@@ -46,6 +46,7 @@ export function ProfileSettingsSheet({
     currentUser,
     isAdmin,
     isCaixa,
+    isRecepcionista,
     isPro,
     updateOwnProfile,
     changeOwnPassword,
@@ -258,7 +259,13 @@ export function ProfileSettingsSheet({
     logout();
   };
 
-  const roleLabel = isAdmin ? 'Administrador' : isCaixa ? 'Caixa' : 'Funcionário';
+  const roleLabel = isAdmin
+    ? 'Administrador'
+    : isCaixa
+    ? 'Caixa'
+    : isRecepcionista
+    ? 'Recepcionista'
+    : 'Funcionário';
 
   return (
     <BottomSheet

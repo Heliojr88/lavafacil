@@ -6,6 +6,7 @@ interface BottomSheetProps {
   onClose: () => void;
   title: string;
   subtitle?: string;
+  maxWidthClass?: string;
   children: React.ReactNode;
 }
 
@@ -14,6 +15,7 @@ export function BottomSheet({
   onClose,
   title,
   subtitle,
+  maxWidthClass = 'sm:max-w-xl',
   children,
 }: BottomSheetProps) {
   useEffect(() => {
@@ -38,7 +40,9 @@ export function BottomSheet({
         className="fixed inset-0 bg-black/75 backdrop-blur-sm transition-opacity"
         onClick={onClose}
       />
-      <div className="relative z-10 flex max-h-[90vh] w-full flex-col rounded-t-3xl border-t border-border bg-surface-glass text-foreground shadow-[0_24px_60px_-12px_rgba(0,0,0,0.85)] sm:max-w-xl sm:rounded-2xl sm:border">
+      <div
+        className={`relative z-10 flex max-h-[90vh] w-full flex-col rounded-t-3xl border-t border-border bg-surface-glass text-foreground shadow-[0_24px_60px_-12px_rgba(0,0,0,0.85)] sm:rounded-2xl sm:border ${maxWidthClass}`}
+      >
         <div className="flex justify-center pt-3 pb-1 sm:hidden">
           <div className="h-1.5 w-10 rounded-full bg-border" />
         </div>

@@ -18,7 +18,7 @@ const CANCEL_REASONS = [
 ];
 
 export function CancelOrderSheet({ order, onClose }: CancelOrderSheetProps) {
-  const { state, cancelOrder } = useLavaFacil();
+  const { state, roleCapabilities, cancelOrder } = useLavaFacil();
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -33,10 +33,11 @@ export function CancelOrderSheet({ order, onClose }: CancelOrderSheetProps) {
     }
   }, [orderId]);
 
-  if (!order) return null;
+  if (!order || !roleCapabilities.canCancelOpenOrder) return null;
 
   const vehicle = state.vehicles.find((v) => v.id === order.vehicleId);
   const customer = state.customers.find((c) => c.id === order.customerId);
+  const displayPlate = vehicle?.plate || order.plate;
 
   const handleConfirmCancel = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,7 +62,7 @@ export function CancelOrderSheet({ order, onClose }: CancelOrderSheetProps) {
       open={Boolean(order)}
       onClose={onClose}
       title="Cancelar Atendimento"
-      subtitle={`${formatPlateDisplay(order.plate)} · ${vehicle?.model || 'Veículo'}`}
+      subtitle={`${formatPlateDisplay(displayPlate)} · ${vehicle?.model || 'Veículo'}`}
     >
       <form onSubmit={handleConfirmCancel} className="space-y-4">
         <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4">

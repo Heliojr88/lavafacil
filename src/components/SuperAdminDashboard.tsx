@@ -187,49 +187,221 @@ function getDueStatus(
   };
 }
 
-function buildSmartWhatsappUrl(
-  phone: string,
+type WhatsAppIntentId =
+  | 'ativa_em_dia'
+  | 'vencendo_em_breve'
+  | 'vencida_bloqueada'
+  | 'aguardando_ativacao'
+  | 'boas_vindas'
+  | 'upgrade_plano'
+  | 'suporte_tecnico'
+  | 'cobranca_pagamento'
+  | 'treinamento_operacao';
+
+interface WhatsAppIntentOption {
+  id: WhatsAppIntentId;
+  title: string;
+  subtitle: string;
+}
+
+const WHATSAPP_INTENT_OPTIONS: readonly WhatsAppIntentOption[] = [
+  {
+    id: 'ativa_em_dia',
+    title: 'Ativa / Em dia',
+    subtitle: 'Acompanhamento de rotina',
+  },
+  {
+    id: 'vencendo_em_breve',
+    title: 'Vencendo em breve',
+    subtitle: 'Até 5 dias p/ vencer',
+  },
+  {
+    id: 'vencida_bloqueada',
+    title: 'Vencida / Bloqueada',
+    subtitle: 'Regularização e retorno',
+  },
+  {
+    id: 'aguardando_ativacao',
+    title: 'Aguardando ativação',
+    subtitle: 'Liberação inicial',
+  },
+  {
+    id: 'boas_vindas',
+    title: 'Boas-vindas Pós-Cadastro',
+    subtitle: 'Primeiros ajustes',
+  },
+  {
+    id: 'upgrade_plano',
+    title: 'Upgrade / Troca de Plano',
+    subtitle: 'Pátio ↔ Gestão Total Pro',
+  },
+  {
+    id: 'suporte_tecnico',
+    title: 'Suporte Técnico',
+    subtitle: 'Dúvidas e atendimento',
+  },
+  {
+    id: 'cobranca_pagamento',
+    title: 'Cobrança / Link de Pagamento',
+    subtitle: 'Envio de link e renovação',
+  },
+  {
+    id: 'treinamento_operacao',
+    title: 'Treinamento e Operação',
+    subtitle: 'Apoio à equipe',
+  },
+];
+
+function normalizeWhatsappLocalDigits(phone?: string): string {
+  const rawDigits = (phone || '').replace(/\D/g, '');
+  if (!rawDigits) return '';
+  return rawDigits.startsWith('55') && rawDigits.length >= 12
+    ? rawDigits.slice(2)
+    : rawDigits;
+}
+
+function getCompanyWhatsappStatusMeta(
   empresa: EmpresaRecord,
   dueInfo: DueStatusInfo
-): string {
-  const digits = phone.replace(/\D/g, '');
-  const full = digits.startsWith('55') ? digits : `55${digits}`;
-  const firstName = empresa.nomeDono.trim().split(' ')[0] || 'parceiro';
-  const planTitle = getEmpresaPlanTitle(empresa.plano);
-  const planPrice = getEmpresaPlanPrice(empresa.plano);
-  const dueFormatted = formatDueDatePtBr(
-    empresa.assinaturaProximoVencimento || empresa.dueDate
-  );
-
-  let text = '';
+): {
+  label: string;
+  recommendedIntent: WhatsAppIntentId;
+  toneClass: string;
+} {
   if (empresa.status === 'aguardando_aprovacao') {
-    text = `Olá ${firstName}! Seja bem-vindo(a) ao LavaFácil! Recebemos o cadastro do "${empresa.nomeFantasia}" no plano ${planTitle} (${planPrice}). Para liberar o acesso imediato ao seu painel, envie o comprovante da primeira mensalidade por aqui que ativamos na hora!`;
-  } else if (empresa.status === 'bloqueado') {
-    text = `Olá ${firstName}! Aqui é do suporte LavaFácil. O acesso do "${empresa.nomeFantasia}" encontra-se temporariamente suspenso por pendência na mensalidade do plano ${planTitle} (${planPrice}). Responda esta mensagem ou envie o comprovante para reativarmos seu sistema agora mesmo.`;
-  } else if (dueInfo.state === 'overdue') {
-    text = `Olá ${firstName}, tudo bem? Passando para lembrar que a mensalidade do "${empresa.nomeFantasia}" (${planTitle} · ${planPrice}) venceu em ${dueFormatted}. Envie o comprovante por aqui para renovarmos por +30 dias e manter seu sistema operando sem interrupções!`;
-  } else if (dueInfo.state === 'soon') {
-    const quando =
-      dueInfo.diffDays === 0
-        ? 'hoje'
-        : dueInfo.diffDays === 1
-        ? 'amanhã'
-        : `em ${dueInfo.diffDays} dias`;
-    text = `Olá ${firstName}, tudo bem? A mensalidade do "${empresa.nomeFantasia}" (${planTitle} · ${planPrice}) vence ${quando} (${dueFormatted}). Se quiser a chave Pix para renovar por +30 dias com antecedência, é só responder aqui!`;
-  } else {
-    text = `Olá ${firstName}! Aqui é da equipe LavaFácil. Tudo certo com a operação do "${empresa.nomeFantasia}"? Qualquer dúvida ou suporte que precisar, estamos à disposição por aqui!`;
+    return {
+      label: 'Aguardando ativação',
+      recommendedIntent: 'aguardando_ativacao',
+      toneClass: 'text-amber-700 dark:text-amber-300',
+    };
+  }
+  if (empresa.status === 'bloqueado' || dueInfo.state === 'overdue') {
+    return {
+      label: 'Vencida / Bloqueada',
+      recommendedIntent: 'vencida_bloqueada',
+      toneClass: 'text-rose-700 dark:text-rose-300',
+    };
+  }
+  if (dueInfo.state === 'soon') {
+    return {
+      label: 'Vencendo em breve',
+      recommendedIntent: 'vencendo_em_breve',
+      toneClass: 'text-amber-700 dark:text-amber-300',
+    };
+  }
+  return {
+    label: 'Em dia',
+    recommendedIntent: 'ativa_em_dia',
+    toneClass: 'text-emerald-700 dark:text-emerald-300',
+  };
+}
+
+function buildCompanyWhatsappIntentMessage(params: {
+  empresa: EmpresaRecord;
+  dueInfo: DueStatusInfo;
+  intentId: WhatsAppIntentId;
+  mpCheckoutUrl?: string;
+}): string {
+  const { empresa, dueInfo, intentId, mpCheckoutUrl } = params;
+  const firstName = empresa.nomeDono.trim().split(' ')[0] || 'parceiro';
+  const nomeEmpresa = empresa.nomeFantasia.trim() || 'seu lava-jato';
+  const normalizedPlan = normalizeEmpresaPlan(empresa.plano);
+  const planoNome = getEmpresaPlanTitle(normalizedPlan);
+  const planoPreco = getEmpresaPlanPrice(normalizedPlan);
+  const statusMeta = getCompanyWhatsappStatusMeta(empresa, dueInfo);
+  const vencimentoTexto =
+    empresa.assinaturaStatusPagamento === 'isento'
+      ? 'Isento de cobrança'
+      : formatDueDatePtBr(
+          empresa.assinaturaProximoVencimento || empresa.dueDate
+        );
+
+  let blockBody = '';
+  switch (intentId) {
+    case 'ativa_em_dia':
+      blockBody = `Passando para acompanhar como está a operação da *${nomeEmpresa}* no sistema e saber se vocês precisam de alguma ajuda ou ajuste por aí! \u{1F680}`;
+      break;
+    case 'vencendo_em_breve':
+      blockBody = `Passando para lembrar que a assinatura da *${nomeEmpresa}* vence em breve, e já deixei tudo pronto caso queira garantir a renovação sem interromper o pátio! \u{23F3}`;
+      break;
+    case 'vencida_bloqueada':
+      blockBody = `Notamos que o acesso da *${nomeEmpresa}* está pendente de renovação no momento. Se precisar de suporte para reativar o sistema hoje mesmo, estou por aqui! \u{1F513}`;
+      break;
+    case 'aguardando_ativacao':
+      blockBody = `Estamos acompanhando o cadastro da *${nomeEmpresa}* para concluir a liberação do seu acesso completo ao sistema! \u{2705}`;
+      break;
+    case 'boas_vindas':
+      blockBody = `Seja muito bem-vindo(a) ao *LavaFácil*! \u{1F389}\n\nO ambiente exclusivo da *${nomeEmpresa}* já está pronto para uso. Se precisar de ajuda na configuração inicial de serviços, tabela de preços ou cadastro da equipe, é só me chamar por aqui! \u{1F697}\u{2728}`;
+      break;
+    case 'upgrade_plano':
+      blockBody =
+        normalizedPlan === 'gestao_total'
+          ? `Vi que a *${nomeEmpresa}* está utilizando o plano *${planoNome}* (R$ 79,90/mês) e queria conversar sobre os recursos da sua assinatura ou uma eventual troca para o *Pátio Organizado* (R$ 49,90/mês). Se quiser revisar a diferença entre os planos, te explico rapidinho! \u{1F451}`
+          : `Vi que a *${nomeEmpresa}* está utilizando o plano *${planoNome}* e queria te mostrar como o upgrade para o *Gestão Total Pro* (R$ 79,90/mês) libera recursos completos de gestão financeira, comissão e controle avançado do pátio. Se quiser ativar ou tirar dúvidas sobre a diferença entre os planos, te explico rapidinho! \u{1F451}`;
+      break;
+    case 'suporte_tecnico':
+      blockBody = `Estou à disposição para te ajudar com qualquer dúvida técnica, ajuste de cadastro ou operação diária da *${nomeEmpresa}* no *LavaFácil*. Me conta o que está acontecendo para resolvermos rápido! \u{1F6E0}\u{FE0F}`;
+      break;
+    case 'cobranca_pagamento': {
+      const linkLine = mpCheckoutUrl
+        ? `\u{1F449} ${mpCheckoutUrl}`
+        : `\u{1F449} `;
+      blockBody = `Separei os detalhes da assinatura da *${nomeEmpresa}* para mantermos o acesso ativo sem interrupções:\n\n\u{1F4B3} *Link para pagamento / renovação:*\n${linkLine}\n\nAssim que o pagamento for concluído, já fica tudo alinhado por aqui! \u{1F4B0}`;
+      break;
+    }
+    case 'treinamento_operacao':
+      blockBody = `Se a equipe da *${nomeEmpresa}* quiser apoio para aproveitar melhor os recursos do *LavaFácil* no dia a dia do pátio, podemos alinhar um passo a passo rápido por aqui! \u{1F3AF}`;
+      break;
   }
 
-  return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
+  return [
+    `Olá, *${firstName}*! Tudo bem? \u{1F44B}`,
+    ``,
+    blockBody,
+    ``,
+    `\u{1F4CB} *Resumo da conta:*`,
+    `\u{1F3E2} *Estabelecimento:* ${nomeEmpresa}`,
+    `\u{1F48E} *Plano:* ${planoNome} (${planoPreco})`,
+    `\u{1F4C5} *Vencimento:* ${vencimentoTexto}`,
+    `\u{2139}\u{FE0F} *Status:* ${statusMeta.label}`,
+    ``,
+    `Atenciosamente,`,
+    `*Equipe de Suporte LavaFácil* \u{1F697}\u{2728}`,
+  ].join('\n');
 }
 
 function buildLeadWhatsappReplyUrl(lead: WhatsAppLeadRecord): string {
-  const digits = lead.whatsapp.replace(/\D/g, '');
-  const full = digits.startsWith('55') ? digits : `55${digits}`;
-  const planTitle = getEmpresaPlanTitle(lead.plano);
-  const planPrice = getEmpresaPlanPrice(lead.plano);
-  const text = `Olá! Recebemos a solicitação do "${lead.nomeLavaJato}" pelo site do LavaFácil para o plano ${planTitle} (${planPrice}). Já estou com seu cadastro em mãos para ativarmos o acesso exclusivo do seu lava-jato!`;
-  return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
+  const rawDigits = lead.whatsapp.replace(/\D/g, '');
+  const telefoneLimpo =
+    rawDigits.startsWith('55') && rawDigits.length >= 12
+      ? rawDigits.slice(2)
+      : rawDigits;
+  const nomeLavaJato = (lead.nomeLavaJato || '').trim() || 'seu lava-jato';
+  const cnpj = (lead.cnpj || '').trim();
+  const planoNome = getEmpresaPlanTitle(lead.plano);
+  const planoPreco = getEmpresaPlanPrice(lead.plano);
+  const email = (lead.email || '').trim();
+
+  const mensagem = [
+    `\u{1F697}\u{2728} *Olá, equipe da ${nomeLavaJato}!* Tudo bem?`,
+    ``,
+    `Recebemos a sua solicitação pelo site do *LavaFácil* e já estamos com o seu cadastro em mãos para liberar o acesso exclusivo da sua operação! \u{1F680}`,
+    ``,
+    `\u{1F4CB} *Resumo da sua solicitação:*`,
+    `\u{1F3E2} *Estabelecimento:* ${nomeLavaJato}`,
+    `\u{1F48E} *Plano escolhido:* ${planoNome} (${planoPreco})`,
+    `\u{1F4E7} *E-mail de cadastro:* ${email}`,
+    ...(cnpj ? [`\u{1F4C4} *CNPJ:* ${cnpj}`] : []),
+    ``,
+    `\u{1F4B3} *Link para ativação / pagamento:*`,
+    `\u{1F449} `,
+    ``,
+    `Assim que concluir o pagamento pelo link acima, me avise por aqui mesmo que eu já libero o seu acesso completo na hora! \u{2705}`,
+    ``,
+    `Qualquer dúvida, estou à disposição. \u{1F91D}`,
+  ].join('\n');
+
+  return `https://api.whatsapp.com/send?phone=55${telefoneLimpo}&text=${encodeURIComponent(mensagem)}`;
 }
 
 function buildMpCheckoutWhatsappUrl(
@@ -237,14 +409,15 @@ function buildMpCheckoutWhatsappUrl(
   checkout: CreateMercadoPagoCheckoutResponse
 ): string {
   const digits = emp.telefone.replace(/\D/g, '');
-  const full = digits.startsWith('55') ? digits : `55${digits}`;
+  const full =
+    digits.startsWith('55') && digits.length >= 12 ? digits : `55${digits}`;
   const firstName = emp.nomeDono.trim().split(' ')[0] || 'parceiro';
   const amountLabel = checkout.amount.toLocaleString('pt-BR', {
     style: 'currency',
     currency: 'BRL',
   });
   const text = `Olá, ${firstName}! Segue o link seguro do Mercado Pago (Pix, Boleto ou Cartão) para o plano *${checkout.planTitle}* (${amountLabel}/mês) do *${emp.nomeFantasia}* no LavaFácil:\n\n${checkout.checkoutUrl}\n\nAssim que o pagamento for aprovado, seu acesso será liberado automaticamente por +30 dias!`;
-  return `https://wa.me/${full}?text=${encodeURIComponent(text)}`;
+  return `https://api.whatsapp.com/send?phone=${full}&text=${encodeURIComponent(text)}`;
 }
 
 function getAssinaturaStatusBadgeClasses(
@@ -414,6 +587,15 @@ export function SuperAdminDashboard() {
     mustChangePassword: boolean;
   } | null>(null);
   const [copiedAccessData, setCopiedAccessData] = useState(false);
+
+  // Modal Seletor de Mensagem WhatsApp (Cards de Empresas Assinantes)
+  const [whatsappModalEmpresaId, setWhatsappModalEmpresaId] = useState<
+    string | null
+  >(null);
+  const [whatsappIntentId, setWhatsappIntentId] =
+    useState<WhatsAppIntentId>('ativa_em_dia');
+  const [whatsappDraftText, setWhatsappDraftText] = useState('');
+  const [copiedWhatsappDraft, setCopiedWhatsappDraft] = useState(false);
 
   const usersByEmpresa = useMemo(() => {
     const map = new Map<string, typeof platformUsuarios>();
@@ -1073,12 +1255,34 @@ export function SuperAdminDashboard() {
 
 O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${statusNote}
 
-🔗 *Link de acesso:* ${loginUrl}
-👤 *Usuário / E-mail:* ${summaryInfo.loginIdentifier}
-🔑 *Senha provisória:* ${summaryInfo.tempPassword}${
-      dueLine ? `\n📅 ${dueLine}` : ''
+\u{1F517} *Link de acesso:* ${loginUrl}
+\u{1F464} *Usuário / E-mail:* ${summaryInfo.loginIdentifier}
+\u{1F511} *Senha provisória:* ${summaryInfo.tempPassword}${
+      dueLine ? `\n\u{1F4C5} ${dueLine}` : ''
     }${pwNotice}`;
   };
+
+  const buildAccessWhatsAppUrl = (summaryInfo: {
+    empresa: EmpresaRecord;
+    loginIdentifier: string;
+    tempPassword: string;
+    mustChangePassword: boolean;
+  }): string | null => {
+    const rawDigits = (summaryInfo.empresa.telefone || '').replace(/\D/g, '');
+    const telefoneLimpo =
+      rawDigits.startsWith('55') && rawDigits.length >= 12
+        ? rawDigits.slice(2)
+        : rawDigits;
+    if (telefoneLimpo.length < 10) return null;
+    const mensagemCompleta = buildAccessWhatsAppMessage(summaryInfo);
+    return `https://api.whatsapp.com/send?phone=55${telefoneLimpo}&text=${encodeURIComponent(
+      mensagemCompleta
+    )}`;
+  };
+
+  const createdAccessWhatsappUrl = createdSummary
+    ? buildAccessWhatsAppUrl(createdSummary)
+    : null;
 
   const handleCopyAccessData = async () => {
     if (!createdSummary) return;
@@ -1090,6 +1294,88 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
       window.setTimeout(() => {
         setCopiedAccessData(false);
       }, 3000);
+    } catch {
+      showToast('Não foi possível copiar automaticamente.', 'warning');
+    }
+  };
+
+  const whatsappModalEmpresa = useMemo(
+    () => empresas.find((e) => e.id === whatsappModalEmpresaId) || null,
+    [empresas, whatsappModalEmpresaId]
+  );
+
+  const whatsappModalDueInfo = useMemo(() => {
+    if (!whatsappModalEmpresa) return null;
+    return getDueStatus(
+      whatsappModalEmpresa.assinaturaProximoVencimento ||
+        whatsappModalEmpresa.dueDate,
+      whatsappModalEmpresa.assinaturaStatusPagamento
+    );
+  }, [whatsappModalEmpresa]);
+
+  const whatsappModalStatusMeta = useMemo(() => {
+    if (!whatsappModalEmpresa || !whatsappModalDueInfo) return null;
+    return getCompanyWhatsappStatusMeta(
+      whatsappModalEmpresa,
+      whatsappModalDueInfo
+    );
+  }, [whatsappModalEmpresa, whatsappModalDueInfo]);
+
+  const whatsappModalLocalDigits = useMemo(
+    () => normalizeWhatsappLocalDigits(whatsappModalEmpresa?.telefone),
+    [whatsappModalEmpresa]
+  );
+
+  const whatsappModalSendUrl = useMemo(() => {
+    if (whatsappModalLocalDigits.length < 10 || !whatsappDraftText.trim()) {
+      return null;
+    }
+    return `https://api.whatsapp.com/send?phone=55${whatsappModalLocalDigits}&text=${encodeURIComponent(
+      whatsappDraftText
+    )}`;
+  }, [whatsappModalLocalDigits, whatsappDraftText]);
+
+  const openCompanyWhatsappModal = (
+    emp: EmpresaRecord,
+    dueInfo: DueStatusInfo
+  ) => {
+    const statusMeta = getCompanyWhatsappStatusMeta(emp, dueInfo);
+    setWhatsappModalEmpresaId(emp.id);
+    setWhatsappIntentId(statusMeta.recommendedIntent);
+    setWhatsappDraftText(
+      buildCompanyWhatsappIntentMessage({
+        empresa: emp,
+        dueInfo,
+        intentId: statusMeta.recommendedIntent,
+        mpCheckoutUrl: mpLinksByEmpresa[emp.id]?.checkoutUrl,
+      })
+    );
+    setCopiedWhatsappDraft(false);
+  };
+
+  const handleSelectWhatsappIntent = (intentId: WhatsAppIntentId) => {
+    if (!whatsappModalEmpresa || !whatsappModalDueInfo) return;
+    setWhatsappIntentId(intentId);
+    setWhatsappDraftText(
+      buildCompanyWhatsappIntentMessage({
+        empresa: whatsappModalEmpresa,
+        dueInfo: whatsappModalDueInfo,
+        intentId,
+        mpCheckoutUrl: mpLinksByEmpresa[whatsappModalEmpresa.id]?.checkoutUrl,
+      })
+    );
+    setCopiedWhatsappDraft(false);
+  };
+
+  const handleCopyWhatsappDraft = async () => {
+    if (!whatsappDraftText.trim()) return;
+    try {
+      await navigator.clipboard.writeText(whatsappDraftText);
+      setCopiedWhatsappDraft(true);
+      showToast('Mensagem copiada para a área de transferência!');
+      window.setTimeout(() => {
+        setCopiedWhatsappDraft(false);
+      }, 2500);
     } catch {
       showToast('Não foi possível copiar automaticamente.', 'warning');
     }
@@ -2418,15 +2704,14 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                     )}
 
                     {emp.telefone && (
-                      <a
-                        href={buildSmartWhatsappUrl(emp.telefone, emp, dueInfo)}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => openCompanyWhatsappModal(emp, dueInfo)}
                         className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-bold whitespace-nowrap text-foreground transition-colors hover:border-emerald-500/40 hover:bg-emerald-500/12 hover:text-emerald-700 dark:hover:text-emerald-300"
                       >
                         <MessageCircle className="h-4 w-4 text-emerald-500" />
                         <span>WhatsApp</span>
-                      </a>
+                      </button>
                     )}
 
                     <button
@@ -4125,6 +4410,17 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
               </pre>
             </section>
 
+            {!createdAccessWhatsappUrl && (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                <span>
+                  WhatsApp da empresa não informado ou inválido. Utilize{' '}
+                  <strong>Copiar Dados de Acesso</strong> para enviar
+                  manualmente.
+                </span>
+              </div>
+            )}
+
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
               <button
                 type="button"
@@ -4159,6 +4455,28 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                       : 'Copiar Dados de Acesso'}
                   </span>
                 </button>
+                {createdAccessWhatsappUrl ? (
+                  <a
+                    href={createdAccessWhatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-600 px-4 text-xs font-extrabold whitespace-nowrap text-white shadow-sm transition-colors hover:bg-emerald-500"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    <span>Enviar por WhatsApp</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    title="WhatsApp não informado no cadastro da empresa"
+                    className="inline-flex min-h-[44px] cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-xs font-bold whitespace-nowrap text-muted-foreground opacity-60"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    <span>Enviar por WhatsApp</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -4509,6 +4827,179 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
               </div>
             </div>
           </form>
+        )}
+      </BottomSheet>
+
+      {/* Modal: Seletor de Mensagem WhatsApp para Empresa Assinante */}
+      <BottomSheet
+        open={Boolean(whatsappModalEmpresa)}
+        onClose={() => setWhatsappModalEmpresaId(null)}
+        title="Enviar Mensagem via WhatsApp"
+        subtitle="Escolha o objetivo da conversa e ajuste o texto antes de abrir o WhatsApp"
+        maxWidthClass="sm:max-w-2xl"
+      >
+        {whatsappModalEmpresa && whatsappModalStatusMeta && (
+          <div className="space-y-4">
+            {/* Cabeçalho compacto da loja (sem pills decorativas) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+              <div className="min-w-0">
+                <h3 className="font-display truncate text-base font-extrabold text-foreground">
+                  {whatsappModalEmpresa.nomeFantasia}
+                </h3>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <span className="font-kpi text-foreground">
+                    {formatPhoneMask(whatsappModalEmpresa.telefone) ||
+                      'Telefone não informado'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {getEmpresaPlanTitle(whatsappModalEmpresa.plano)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className={`font-bold ${whatsappModalStatusMeta.toneClass}`}>
+                    {whatsappModalStatusMeta.label}
+                  </span>
+                </div>
+              </div>
+              <span className="text-[11px] font-medium text-muted-foreground">
+                Proprietário: {whatsappModalEmpresa.nomeDono}
+              </span>
+            </div>
+
+            {/* Grade compacta clicável com as 9 opções */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-foreground">
+                  Objetivo da mensagem
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  Bloco recomendado marcado como Sugerido
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {WHATSAPP_INTENT_OPTIONS.map((opt) => {
+                  const isSelected = whatsappIntentId === opt.id;
+                  const isSuggested =
+                    whatsappModalStatusMeta.recommendedIntent === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectWhatsappIntent(opt.id)}
+                      className={`flex min-h-[58px] flex-col items-start justify-between rounded-xl border px-3 py-2 text-left transition-colors ${
+                        isSelected
+                          ? 'border-emerald-500/70 bg-emerald-500/12 text-foreground'
+                          : 'border-border bg-surface/60 text-foreground hover:border-primary/45 hover:bg-surface'
+                      }`}
+                    >
+                      <div className="flex w-full items-start justify-between gap-1.5">
+                        <span className="text-xs leading-snug font-bold">
+                          {opt.title}
+                        </span>
+                        {isSuggested && (
+                          <span className="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                            Sugerido
+                          </span>
+                        )}
+                      </div>
+                      <span className="mt-0.5 text-[11px] leading-tight text-muted-foreground">
+                        {opt.subtitle}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Prévia Editável */}
+            <div className="space-y-1.5 border-t border-border pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="superadmin-whatsapp-draft"
+                  className="text-xs font-bold text-foreground"
+                >
+                  Prévia da Mensagem (editável)
+                </label>
+                {whatsappIntentId === 'cobranca_pagamento' && (
+                  <span className="text-[11px] text-muted-foreground">
+                    {mpLinksByEmpresa[whatsappModalEmpresa.id]?.checkoutUrl
+                      ? 'Link do Mercado Pago preenchido automaticamente.'
+                      : 'Cole o link de pagamento após a indicação na prévia.'}
+                  </span>
+                )}
+              </div>
+              <textarea
+                id="superadmin-whatsapp-draft"
+                value={whatsappDraftText}
+                onChange={(e) => setWhatsappDraftText(e.target.value)}
+                rows={9}
+                className="luxury-input min-h-[190px] w-full resize-y rounded-xl p-3 font-sans text-xs leading-relaxed text-foreground"
+              />
+            </div>
+
+            {whatsappModalLocalDigits.length < 10 && (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                <span>
+                  Telefone/WhatsApp da empresa ausente ou inválido. Utilize{' '}
+                  <strong>Copiar Mensagem</strong> para enviar manualmente.
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+              <button
+                type="button"
+                onClick={() => setWhatsappModalEmpresaId(null)}
+                className="min-h-[44px] rounded-xl border border-border px-4 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
+              >
+                Fechar
+              </button>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={!whatsappDraftText.trim()}
+                  onClick={() => {
+                    void handleCopyWhatsappDraft();
+                  }}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-xs font-bold whitespace-nowrap text-foreground transition-colors hover:border-primary/45 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {copiedWhatsappDraft ? (
+                    <Check className="h-4 w-4 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                  <span>
+                    {copiedWhatsappDraft ? 'Mensagem Copiada!' : 'Copiar Mensagem'}
+                  </span>
+                </button>
+
+                {whatsappModalSendUrl ? (
+                  <a
+                    href={whatsappModalSendUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-600 px-5 text-xs font-extrabold whitespace-nowrap text-white shadow-sm transition-colors hover:bg-emerald-500"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    <span>Abrir no WhatsApp</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    title="Telefone inválido ou mensagem vazia"
+                    className="inline-flex min-h-[44px] cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-border bg-surface px-5 text-xs font-bold whitespace-nowrap text-muted-foreground opacity-60"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    <span>Abrir no WhatsApp</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         )}
       </BottomSheet>
     </div>

@@ -251,16 +251,32 @@ export function buildWhatsAppMessage(params: {
   serviceType: string;
   price: number;
   paymentMethod?: string;
+  shopName?: string;
 }): string {
   const firstName = params.customerName.trim().split(' ')[0] || 'Cliente';
+  const cleanShop = (params.shopName || '').trim() || 'LavaFácil';
   const plateFmt = formatPlateDisplay(params.plate);
   const priceFmt = formatCurrencyBRL(params.price);
   const paymentNote = params.paymentMethod ? ` (${params.paymentMethod})` : '';
-  return `Olá, ${firstName}! Aqui é do *LavaFácil*. Seu *${params.vehicleModel}* (placa *${plateFmt}*) já está prontinho! Serviço: ${params.serviceType} · Valor: ${priceFmt}${paymentNote}. Pode vir retirar quando quiser!`;
+  return [
+    `Olá, *${firstName}*! Aqui é do *${cleanShop}*. \u{1F44B}`,
+    ``,
+    `\u{1F697} Seu *${params.vehicleModel}* (placa *${plateFmt}*) já está prontinho! \u{2728}`,
+    `\u{1F9FC} *Serviço:* ${params.serviceType}`,
+    `\u{2705} *Valor:* ${priceFmt}${paymentNote}`,
+    ``,
+    `Pode vir retirar quando quiser!`,
+  ].join('\n');
 }
 
 export function buildWhatsAppLink(phone: string, message: string): string {
-  const digits = phone.replace(/\D/g, '');
-  const fullNumber = digits.startsWith('55') ? digits : `55${digits}`;
-  return `https://wa.me/${fullNumber}?text=${encodeURIComponent(message)}`;
+  const rawDigits = (phone || '').replace(/\D/g, '');
+  const localDigits =
+    rawDigits.startsWith('55') && rawDigits.length >= 12
+      ? rawDigits.slice(2)
+      : rawDigits;
+  if (localDigits.length < 10 || !message.trim()) return '';
+  return `https://api.whatsapp.com/send?phone=55${localDigits}&text=${encodeURIComponent(
+    message
+  )}`;
 }

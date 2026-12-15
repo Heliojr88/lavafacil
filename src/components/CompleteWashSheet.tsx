@@ -67,6 +67,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
   const [cardType, setCardType] = useState<CardSubType>('Débito');
   const [installments, setInstallments] = useState<number>(1);
   const [baseAmountInput, setBaseAmountInput] = useState<string>('0');
+  const [cashReceivedInput, setCashReceivedInput] = useState<string>('');
   const [staffId, setStaffId] = useState<string>('');
 
   // Estado do Desconto + Autorização Admin
@@ -119,6 +120,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
       setCardType(paymentFees.debitEnabled ? 'Débito' : 'Crédito');
       setInstallments(1);
       setBaseAmountInput(String(order.price));
+      setCashReceivedInput('');
       setStaffId(order.staffId || '');
       setDiscountOpen(false);
       setDiscountMode('valor');
@@ -138,6 +140,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
 
   const vehicle = state.vehicles.find((v) => v.id === order.vehicleId);
   const customer = state.customers.find((c) => c.id === order.customerId);
+  const effectivePlate = vehicle?.plate || order.plate;
 
   const baseServiceAmount = isCaixa
     ? Math.max(0, Number(order.price) || 0)
@@ -212,6 +215,22 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
         )
       : subtotalAfterDiscount;
 
+  const trimmedCashInput = cashReceivedInput.trim();
+  const parsedCashReceived =
+    trimmedCashInput.length > 0
+      ? Math.max(0, Number(trimmedCashInput.replace(',', '.')) || 0)
+      : 0;
+  const hasTypedCashReceived =
+    paymentCategory === 'Dinheiro' && trimmedCashInput.length > 0;
+  const isCashUnderpaid =
+    hasTypedCashReceived && parsedCashReceived < totalToCharge;
+  const cashChangeDue = hasTypedCashReceived
+    ? Math.max(
+        0,
+        Math.round((parsedCashReceived - totalToCharge) * 100) / 100
+      )
+    : 0;
+
   const handleOpenAdminAuth = () => {
     if (draftDiscountReais <= 0) {
       showToast('Informe um valor de desconto maior que zero.', 'warning');
@@ -267,6 +286,13 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
 
   const handleConfirmPayment = async () => {
     if (isSubmitting) return;
+    if (isCashUnderpaid) {
+      showToast(
+        'O valor recebido em dinheiro está abaixo do total a cobrar.',
+        'warning'
+      );
+      return;
+    }
     setIsSubmitting(true);
     try {
       const res = await completeOrderAndPay({
@@ -294,10 +320,11 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
       const msg = buildWhatsAppMessage({
         customerName: customer?.name || 'Cliente',
         vehicleModel: vehicle?.model || 'seu carro',
-        plate: order.plate,
+        plate: effectivePlate,
         serviceType: order.serviceType,
         price: totalToCharge,
         paymentMethod: resolvedPaymentMethod,
+        shopName: state.shopSettings.name,
       });
 
       const url = buildWhatsAppLink(customer?.phone || '', msg);
@@ -338,7 +365,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
           ? 'Pagamento Registrado!'
           : 'Concluir e Receber Pagamento'
       }
-      subtitle={`${formatPlateDisplay(order.plate)} · ${vehicle?.model || 'Veículo'}`}
+      subtitle={`${formatPlateDisplay(effectivePlate)} · ${vehicle?.model || 'Veículo'}`}
     >
       {!completedSnapshot ? (
         <div className="space-y-5">
@@ -354,7 +381,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                 </p>
               </div>
               <span className="font-kpi rounded-lg border border-border bg-surface px-3 py-1 text-xs font-bold tracking-wider text-foreground">
-                {formatPlateDisplay(order.plate)}
+                {formatPlateDisplay(effectivePlate)}
               </span>
             </div>
 
@@ -806,6 +833,83 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
                 </div>
               )}
             </div>
+
+            {paymentCategory === 'Dinheiro' && (
+              <div className="space-y-2.5 rounded-xl border border-border bg-background/60 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="cash-received-input"
+                    className="text-xs font-bold text-foreground"
+                  >
+                    Valor recebido em dinheiro (para cálculo de troco)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCashReceivedInput(
+                        totalToCharge.toFixed(2).replace('.', ',')
+                      )
+                    }
+                    className="text-[11px] font-bold text-primary hover:underline"
+                  >
+                    Valor exato
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="font-kpi text-sm font-bold text-muted-foreground">
+                    R$
+                  </span>
+                  <input
+                    id="cash-received-input"
+                    type="text"
+                    inputMode="decimal"
+                    value={cashReceivedInput}
+                    onChange={(e) => setCashReceivedInput(e.target.value)}
+                    placeholder={totalToCharge.toFixed(2).replace('.', ',')}
+                    className="luxury-input font-kpi min-h-[44px] flex-1 rounded-xl px-3 text-base font-bold"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[20, 50, 100, 200]
+                    .filter((note) => note >= Math.floor(totalToCharge))
+                    .map((note) => (
+                      <button
+                        key={note}
+                        type="button"
+                        onClick={() => setCashReceivedInput(String(note))}
+                        className="font-kpi min-h-[32px] rounded-lg border border-border bg-surface px-2.5 text-xs font-bold text-foreground hover:border-primary/40"
+                      >
+                        R$ {note}
+                      </button>
+                    ))}
+                </div>
+
+                {hasTypedCashReceived && (
+                  <div
+                    className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-bold ${
+                      isCashUnderpaid
+                        ? 'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                        : 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                    }`}
+                  >
+                    <span>
+                      {isCashUnderpaid
+                        ? 'Falta receber'
+                        : cashChangeDue === 0
+                          ? 'Sem troco (valor exato)'
+                          : 'Troco a devolver ao cliente'}
+                    </span>
+                    <span className="font-kpi text-sm font-extrabold">
+                      {isCashUnderpaid
+                        ? formatCurrencyBRL(totalToCharge - parsedCashReceived)
+                        : formatCurrencyBRL(cashChangeDue)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Washer responsible selector (Admin only; Caixa preserves order's assigned staff) */}
@@ -845,7 +949,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
             </button>
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isCashUnderpaid}
               onClick={handleConfirmPayment}
               className="btn-luxury-primary flex min-h-[54px] flex-1 items-center justify-center gap-2 rounded-xl px-5 text-base whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-70"
             >
@@ -900,15 +1004,21 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
               <span>Copiar Mensagem</span>
             </button>
 
-            <a
-              href={completedSnapshot.whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950"
-            >
-              <MessageCircle className="h-4 w-4" />
-              <span>Enviar no WhatsApp</span>
-            </a>
+            {completedSnapshot.whatsappUrl ? (
+              <a
+                href={completedSnapshot.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>Enviar no WhatsApp</span>
+              </a>
+            ) : (
+              <div className="flex min-h-[48px] items-center justify-center rounded-xl border border-dashed border-border px-3 text-center text-xs font-medium text-muted-foreground">
+                Cliente sem WhatsApp válido cadastrado
+              </div>
+            )}
           </div>
 
           <button
