@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { InventoryItem, ShopSettings, Transaction } from '../types/lavafacil';
 import { formatCurrencyBRL, formatPhoneDisplay, formatPlateDisplay } from '../data/fipeCatalog';
+import { isValidLogoDataUrl } from './logoProcessor';
 
 export interface PdfReportInput {
   shopSettings: ShopSettings;
@@ -90,6 +91,209 @@ function getLastTableY(doc: jsPDF, fallbackY: number): number {
   return internal.lastAutoTable?.finalY ?? fallbackY;
 }
 
+export function buildCompanyHeaderDetails(shopSettings: ShopSettings): {
+  companyAddressLines: string[];
+  companyContactLine: string;
+} {
+  const streetNum = [shopSettings.street?.trim(), shopSettings.number?.trim()]
+    .filter(Boolean)
+    .join(', ');
+  const line1 = [
+    streetNum,
+    shopSettings.complement?.trim(),
+    shopSettings.neighborhood?.trim(),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const cityState =
+    shopSettings.city?.trim() && shopSettings.state?.trim()
+      ? `${shopSettings.city.trim()}/${shopSettings.state.trim()}`
+      : shopSettings.city?.trim() || shopSettings.state?.trim() || '';
+  const cepPart = shopSettings.cep?.trim()
+    ? `CEP ${shopSettings.cep.trim()}`
+    : '';
+  const line2 = [cityState, cepPart].filter(Boolean).join(' · ');
+
+  const phonePart = shopSettings.phone?.trim()
+    ? `Tel/WhatsApp: ${formatPhoneDisplay(shopSettings.phone.trim())}`
+    : '';
+  const emailPart = shopSettings.email?.trim()
+    ? `E-mail: ${shopSettings.email.trim()}`
+    : '';
+
+  return {
+    companyAddressLines: [line1, line2].filter(Boolean),
+    companyContactLine: [phonePart, emailPart].filter(Boolean).join(' · '),
+  };
+}
+
+function getPdfImageFormat(dataUrl: string): 'PNG' | 'JPEG' | null {
+  const lower = dataUrl.slice(0, 40).toLowerCase();
+  if (lower.startsWith('data:image/png;base64,')) return 'PNG';
+  if (
+    lower.startsWith('data:image/jpeg;base64,') ||
+    lower.startsWith('data:image/jpg;base64,')
+  ) {
+    return 'JPEG';
+  }
+  return null;
+}
+
+function drawCompanyPdfHeader(
+  doc: jsPDF,
+  params: {
+    shopSettings: ShopSettings;
+    companyAddressLines: string[];
+    companyContactLine: string;
+    docTitle: string;
+    subLabel: string;
+    issuedAtLabel: string;
+    marginX: number;
+    pageWidth: number;
+    startY: number;
+  }
+): { nextY: number; shopName: string } {
+  const {
+    shopSettings,
+    companyAddressLines,
+    companyContactLine,
+    docTitle,
+    subLabel,
+    issuedAtLabel,
+    marginX,
+    pageWidth,
+    startY,
+  } = params;
+
+  const rightBoxW = 72;
+  const rightBoxX = pageWidth - marginX - rightBoxW;
+  let textStartX = marginX;
+  let logoBottomY = startY;
+
+  // Desenha logo da empresa se houver imagem válida PNG/JPEG sem quebrar caso falhe
+  const rawLogo = shopSettings.logoDataUrl?.trim();
+  const imgFormat = rawLogo && isValidLogoDataUrl(rawLogo) ? getPdfImageFormat(rawLogo) : null;
+  if (rawLogo && imgFormat) {
+    try {
+      const props = doc.getImageProperties(rawLogo);
+      const naturalW = Math.max(1, props.width || 120);
+      const naturalH = Math.max(1, props.height || 60);
+      const boxW = 24;
+      const boxH = 16;
+      const innerMaxW = boxW - 2;
+      const innerMaxH = boxH - 2;
+      const scale = Math.min(innerMaxW / naturalW, innerMaxH / naturalH);
+      const drawW = naturalW * scale;
+      const drawH = naturalH * scale;
+      const drawX = marginX + (boxW - drawW) / 2;
+      const drawY = startY + (boxH - drawH) / 2;
+
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(marginX, startY, boxW, boxH, 2, 2, 'FD');
+      doc.addImage(rawLogo, imgFormat, drawX, drawY, drawW, drawH);
+
+      textStartX = marginX + boxW + 4;
+      logoBottomY = startY + boxH + 1;
+    } catch {
+      // Fallback silencioso: segue cabeçalho limpo sem logo caso a imagem esteja corrompida
+      textStartX = marginX;
+      logoBottomY = startY;
+    }
+  }
+
+  const leftMaxW = Math.max(48, rightBoxX - textStartX - 5);
+  let leftY = startY;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14.5);
+  doc.setTextColor(15, 23, 42);
+  const shopName = pdfSafeText(shopSettings.name?.trim() || 'LavaFácil');
+  const nameLines = doc.splitTextToSize(shopName, leftMaxW) as string[];
+  doc.text(nameLines, textStartX, leftY + 4);
+  leftY += nameLines.length * 5.3 + 2.2;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+
+  if (shopSettings.cnpj?.trim()) {
+    doc.setFont('helvetica', 'bold');
+    doc.text(pdfSafeText(`CNPJ: ${shopSettings.cnpj.trim()}`), textStartX, leftY);
+    doc.setFont('helvetica', 'normal');
+    leftY += 4;
+  }
+
+  for (const addrLine of companyAddressLines) {
+    const wrapped = doc.splitTextToSize(pdfSafeText(addrLine), leftMaxW) as string[];
+    doc.text(wrapped, textStartX, leftY);
+    leftY += wrapped.length * 3.8;
+  }
+
+  if (companyContactLine) {
+    const wrappedContact = doc.splitTextToSize(
+      pdfSafeText(companyContactLine),
+      leftMaxW
+    ) as string[];
+    doc.text(wrappedContact, textStartX, leftY);
+    leftY += wrappedContact.length * 3.8;
+  }
+
+  // Bloco direito: Titulo, Periodo/Operador e Emissao
+  const titleLines = doc.splitTextToSize(
+    pdfSafeText(docTitle.toUpperCase()),
+    rightBoxW - 6
+  ) as string[];
+  const periodLines = doc.splitTextToSize(
+    pdfSafeText(subLabel),
+    rightBoxW - 6
+  ) as string[];
+  const rightBoxH = Math.max(
+    22,
+    6 + titleLines.length * 4 + periodLines.length * 3.8 + 6
+  );
+
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(rightBoxX, startY - 1, rightBoxW, rightBoxH, 2, 2, 'FD');
+
+  let rightY = startY + 4;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(3, 105, 161);
+  doc.text(titleLines, rightBoxX + rightBoxW - 3, rightY, { align: 'right' });
+  rightY += titleLines.length * 4 + 1;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(15, 23, 42);
+  doc.text(periodLines, rightBoxX + rightBoxW - 3, rightY, { align: 'right' });
+  rightY += periodLines.length * 3.8 + 0.5;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    pdfSafeText(`Emitido em: ${issuedAtLabel}`),
+    rightBoxX + rightBoxW - 3,
+    rightY,
+    { align: 'right' }
+  );
+
+  const dividerY = Math.max(leftY, logoBottomY, startY + rightBoxH) + 3;
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.6);
+  doc.line(marginX, dividerY, pageWidth - marginX, dividerY);
+
+  return {
+    nextY: dividerY + 7,
+    shopName,
+  };
+}
+
 export function generateRelatorioPdf(data: PdfReportInput): void {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -124,95 +328,21 @@ export function generateRelatorioPdf(data: PdfReportInput): void {
   };
 
   // ==========================================================
-  // 1. CABECALHO INSTITUCIONAL DA LAVA-JATO
+  // 1. CABECALHO INSTITUCIONAL DA EMPRESA (COM LOGO)
   // ==========================================================
-  const leftMaxW = 104;
-  const rightBoxW = 72;
-  const rightBoxX = pageWidth - marginX - rightBoxW;
-  let leftY = y;
-
-  // Nome da empresa
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.setTextColor(15, 23, 42);
-  const shopName = pdfSafeText(data.shopSettings.name?.trim() || 'LavaFácil');
-  const nameLines = doc.splitTextToSize(shopName, leftMaxW) as string[];
-  doc.text(nameLines, marginX, leftY + 4);
-  leftY += nameLines.length * 5.5 + 2.5;
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-
-  if (data.shopSettings.cnpj?.trim()) {
-    doc.setFont('helvetica', 'bold');
-    doc.text(pdfSafeText(`CNPJ: ${data.shopSettings.cnpj.trim()}`), marginX, leftY);
-    doc.setFont('helvetica', 'normal');
-    leftY += 4;
-  }
-
-  for (const addrLine of data.companyAddressLines) {
-    const wrapped = doc.splitTextToSize(pdfSafeText(addrLine), leftMaxW) as string[];
-    doc.text(wrapped, marginX, leftY);
-    leftY += wrapped.length * 3.8;
-  }
-
-  if (data.companyContactLine) {
-    const wrappedContact = doc.splitTextToSize(
-      pdfSafeText(data.companyContactLine),
-      leftMaxW
-    ) as string[];
-    doc.text(wrappedContact, marginX, leftY);
-    leftY += wrappedContact.length * 3.8;
-  }
-
-  // Bloco direito: Titulo, Periodo e Emissao
-  const titleLines = doc.splitTextToSize(
-    pdfSafeText(data.reportTitle.toUpperCase()),
-    rightBoxW - 6
-  ) as string[];
-  const periodLines = doc.splitTextToSize(
-    pdfSafeText(data.periodLabel),
-    rightBoxW - 6
-  ) as string[];
-  const rightBoxH = Math.max(
-    22,
-    6 + titleLines.length * 4 + periodLines.length * 3.8 + 6
-  );
-
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(203, 213, 225);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(rightBoxX, y - 1, rightBoxW, rightBoxH, 2, 2, 'FD');
-
-  let rightY = y + 4;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(3, 105, 161);
-  doc.text(titleLines, rightBoxX + rightBoxW - 3, rightY, { align: 'right' });
-  rightY += titleLines.length * 4 + 1;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(15, 23, 42);
-  doc.text(periodLines, rightBoxX + rightBoxW - 3, rightY, { align: 'right' });
-  rightY += periodLines.length * 3.8 + 0.5;
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    pdfSafeText(`Emitido em: ${data.issuedAtLabel}`),
-    rightBoxX + rightBoxW - 3,
-    rightY,
-    { align: 'right' }
-  );
-
-  y = Math.max(leftY, y + rightBoxH) + 3;
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.6);
-  doc.line(marginX, y, pageWidth - marginX, y);
-  y += 7;
+  const headerResult = drawCompanyPdfHeader(doc, {
+    shopSettings: data.shopSettings,
+    companyAddressLines: data.companyAddressLines,
+    companyContactLine: data.companyContactLine,
+    docTitle: data.reportTitle,
+    subLabel: data.periodLabel,
+    issuedAtLabel: data.issuedAtLabel,
+    marginX,
+    pageWidth,
+    startY: y,
+  });
+  y = headerResult.nextY;
+  const shopName = headerResult.shopName;
 
   // ==========================================================
   // 2. BLOCO 1: RESUMO FINANCEIRO
@@ -636,11 +766,10 @@ export function generateRelatorioPdf(data: PdfReportInput): void {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
-    doc.text(
-      pdfSafeText(`LavaFácil · ${shopName}`),
-      marginX,
-      pageHeight - 8.5
-    );
+    const footerBrand = data.shopSettings.cnpj?.trim()
+      ? `${shopName} · CNPJ ${data.shopSettings.cnpj.trim()}`
+      : shopName;
+    doc.text(pdfSafeText(footerBrand), marginX, pageHeight - 8.5);
     doc.text(
       `Página ${p} de ${totalPages}`,
       pageWidth - marginX,
@@ -650,4 +779,248 @@ export function generateRelatorioPdf(data: PdfReportInput): void {
   }
 
   doc.save('relatorio-lavafacil.pdf');
+}
+
+export interface CaixaTurnoPdfInput {
+  shopSettings: ShopSettings;
+  isClosed: boolean;
+  operatorName: string;
+  openedAt?: string;
+  closedAt?: string;
+  openingFloat: number;
+  pixTotal: number;
+  cardTotal: number;
+  cashTotal: number;
+  refundsTotal: number;
+  expectedDrawerCash: number;
+  countedCash?: number;
+  difference?: number;
+  notes?: string;
+}
+
+function formatDateTimeBR(iso?: string): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '-';
+  return `${d.toLocaleDateString('pt-BR')} às ${d.toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })}`;
+}
+
+export function generateCaixaTurnoPdf(input: CaixaTurnoPdfInput): void {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 14;
+  const contentWidth = pageWidth - marginX * 2;
+
+  const { companyAddressLines, companyContactLine } = buildCompanyHeaderDetails(
+    input.shopSettings
+  );
+  const now = new Date();
+  const issuedAtLabel = `${now.toLocaleDateString('pt-BR')} às ${now.toLocaleTimeString(
+    'pt-BR',
+    { hour: '2-digit', minute: '2-digit' }
+  )}`;
+
+  const docTitle = input.isClosed
+    ? 'Comprovante de Fechamento de Turno'
+    : 'Resumo Parcial do Turno do Caixa';
+
+  const headerResult = drawCompanyPdfHeader(doc, {
+    shopSettings: input.shopSettings,
+    companyAddressLines,
+    companyContactLine,
+    docTitle,
+    subLabel: `Operador: ${input.operatorName || 'Operador de Caixa'}`,
+    issuedAtLabel,
+    marginX,
+    pageWidth,
+    startY: 14,
+  });
+
+  let y = headerResult.nextY;
+  const shopName = headerResult.shopName;
+
+  // Bloco de identificação do turno
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(marginX, y, contentWidth, 22, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    pdfSafeText(
+      `Situação: ${input.isClosed ? 'TURNO ENCERRADO' : 'CAIXA ABERTO (PARCIAL)'}`
+    ),
+    marginX + 4,
+    y + 6.5
+  );
+  doc.text(
+    pdfSafeText(`Operador: ${input.operatorName || 'Operador de Caixa'}`),
+    marginX + contentWidth / 2,
+    y + 6.5
+  );
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    pdfSafeText(`Abertura: ${formatDateTimeBR(input.openedAt)}`),
+    marginX + 4,
+    y + 13
+  );
+  doc.text(
+    pdfSafeText(
+      input.isClosed
+        ? `Fechamento: ${formatDateTimeBR(input.closedAt)}`
+        : 'Fechamento: Turno em andamento'
+    ),
+    marginX + contentWidth / 2,
+    y + 13
+  );
+  doc.text(
+    pdfSafeText(`Fundo inicial de troco: ${money(input.openingFloat)}`),
+    marginX + 4,
+    y + 18.5
+  );
+
+  y += 28;
+
+  const grossReceived = input.pixTotal + input.cardTotal + input.cashTotal;
+  const netReceived = Math.max(0, grossReceived - input.refundsTotal);
+
+  const rows: [string, string][] = [
+    ['Fundo inicial de troco (gaveta)', money(input.openingFloat)],
+    ['Entradas em Pix', money(input.pixTotal)],
+    ['Entradas em Cartão (Crédito / Débito)', money(input.cardTotal)],
+    ['Entradas em Dinheiro', money(input.cashTotal)],
+  ];
+  if (input.refundsTotal > 0) {
+    rows.push(['Estornos registrados no turno', `- ${money(input.refundsTotal)}`]);
+  }
+  rows.push(['Total líquido recebido no turno', money(netReceived)]);
+  rows.push(['Dinheiro esperado na gaveta', money(input.expectedDrawerCash)]);
+
+  if (input.isClosed && typeof input.countedCash === 'number') {
+    const diff = input.difference ?? 0;
+    const diffText =
+      diff === 0
+        ? 'Caixa batido (R$ 0,00)'
+        : diff > 0
+          ? `Sobra (+ ${money(diff)})`
+          : `Falta (${money(diff)})`;
+    rows.push(['Dinheiro contado na gaveta', money(input.countedCash)]);
+    rows.push(['Diferença de conferência', diffText]);
+  }
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: marginX, right: marginX },
+    head: [['Descrição da Movimentação do Turno', 'Valor']],
+    body: rows,
+    theme: 'grid',
+    styles: {
+      font: 'helvetica',
+      fontSize: 9,
+      cellPadding: 3.2,
+      textColor: [30, 41, 59],
+      lineColor: [226, 232, 240],
+    },
+    headStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [15, 23, 42],
+      fontStyle: 'bold',
+    },
+    columnStyles: {
+      1: { halign: 'right', cellWidth: 54, fontStyle: 'bold' },
+    },
+    didParseCell: (hookData) => {
+      if (hookData.section === 'body') {
+        const rawRow = hookData.row.raw;
+        const label = Array.isArray(rawRow) ? String(rawRow[0] || '') : '';
+        if (
+          label.includes('Dinheiro esperado') ||
+          label.includes('Dinheiro contado')
+        ) {
+          hookData.cell.styles.fillColor = [236, 253, 245];
+          hookData.cell.styles.textColor = [4, 120, 87];
+        } else if (label.includes('Estornos')) {
+          hookData.cell.styles.textColor = [190, 18, 60];
+        }
+      }
+    },
+  });
+
+  y = getLastTableY(doc, y) + 8;
+
+  if (input.notes?.trim()) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text('Observações do turno:', marginX, y);
+    y += 4.5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(71, 85, 105);
+    const noteLines = doc.splitTextToSize(
+      pdfSafeText(input.notes.trim()),
+      contentWidth
+    ) as string[];
+    doc.text(noteLines, marginX, y);
+    y += noteLines.length * 4.2 + 8;
+  }
+
+  // Área de assinatura e conferência
+  const sigY = Math.max(y + 10, 225);
+  if (sigY < pageHeight - 28) {
+    const colW = (contentWidth - 14) / 2;
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.35);
+    doc.line(marginX, sigY, marginX + colW, sigY);
+    doc.line(marginX + colW + 14, sigY, marginX + contentWidth, sigY);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      pdfSafeText(`Operador: ${input.operatorName || 'Caixa'}`),
+      marginX + colW / 2,
+      sigY + 4.5,
+      { align: 'center' }
+    );
+    doc.text(
+      'Conferência / Responsável',
+      marginX + colW + 14 + colW / 2,
+      sigY + 4.5,
+      { align: 'center' }
+    );
+  }
+
+  // Rodapé institucional
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.3);
+  doc.line(marginX, pageHeight - 13, pageWidth - marginX, pageHeight - 13);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  const footerBrand = input.shopSettings.cnpj?.trim()
+    ? `${shopName} · CNPJ ${input.shopSettings.cnpj.trim()}`
+    : shopName;
+  doc.text(pdfSafeText(footerBrand), marginX, pageHeight - 8.5);
+  doc.text('Página 1 de 1', pageWidth - marginX, pageHeight - 8.5, {
+    align: 'right',
+  });
+
+  doc.save(
+    input.isClosed ? 'fechamento-turno-caixa.pdf' : 'resumo-turno-caixa.pdf'
+  );
 }

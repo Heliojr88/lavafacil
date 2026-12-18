@@ -253,7 +253,12 @@ export function HomeDashboard() {
     return state.vehicles.find((v) => v.plate === normalizedQuery) || null;
   }, [state.vehicles, normalizedQuery]);
 
-  const today = useMemo(() => new Date(), []);
+  const nowDate = new Date(nowMs);
+  const todayKey = `${nowDate.getFullYear()}-${nowDate.getMonth()}-${nowDate.getDate()}`;
+  const today = useMemo(() => {
+    const [y, m, d] = todayKey.split('-').map(Number);
+    return new Date(y, m, d);
+  }, [todayKey]);
 
   // Today's orders + any still active orders from earlier (strictly scoped by role)
   const todayOrders = useMemo(() => {

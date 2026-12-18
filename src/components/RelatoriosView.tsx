@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Building2,
   Calendar,
   Car,
   Copy,
@@ -21,6 +20,7 @@ import {
   formatPlateDisplay,
 } from '../data/fipeCatalog';
 import { generateRelatorioPdf } from '../utils/reportPdfGenerator';
+import { CompanyLogo } from './CompanyLogo';
 import { ProUpgradeGate } from './ProUpgradeGate';
 
 type ReportPreset = 'hoje' | 'semana' | 'mes' | '30dias' | 'personalizado';
@@ -472,7 +472,7 @@ export function RelatoriosView() {
 
   const handleGeneratePdf = async () => {
     if (!isPro) {
-      showToast('Recurso exclusivo do plano Gestão Total Pro.', 'warning');
+      showToast('Recurso exclusivo do Plano Completo.', 'warning');
       return;
     }
     if (isGeneratingPdf) return;
@@ -651,31 +651,36 @@ export function RelatoriosView() {
         {/* Institutional Header pulled automatically from shopSettings */}
         <header className="border-b-2 border-slate-900 pb-4">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Building2 className="h-5 w-5 shrink-0 text-sky-700" />
+            <div className="flex items-start gap-3">
+              <CompanyLogo
+                logoDataUrl={shopSettings.logoDataUrl}
+                companyName={shopSettings.name || 'LavaFácil'}
+                size="lg"
+                variant="document"
+              />
+              <div className="space-y-1">
                 <h1 className="font-display text-xl font-extrabold tracking-tight text-slate-950">
                   {shopSettings.name || 'LavaFácil'}
                 </h1>
+
+                {shopSettings.cnpj?.trim() && (
+                  <p className="font-mono-num text-xs font-semibold text-slate-700">
+                    CNPJ: {shopSettings.cnpj.trim()}
+                  </p>
+                )}
+
+                {companyAddressLines.map((line, i) => (
+                  <p key={i} className="text-xs text-slate-600">
+                    {line}
+                  </p>
+                ))}
+
+                {companyContactLine && (
+                  <p className="text-xs font-medium text-slate-700">
+                    {companyContactLine}
+                  </p>
+                )}
               </div>
-
-              {shopSettings.cnpj?.trim() && (
-                <p className="font-mono-num text-xs font-semibold text-slate-700">
-                  CNPJ: {shopSettings.cnpj.trim()}
-                </p>
-              )}
-
-              {companyAddressLines.map((line, i) => (
-                <p key={i} className="text-xs text-slate-600">
-                  {line}
-                </p>
-              ))}
-
-              {companyContactLine && (
-                <p className="text-xs font-medium text-slate-700">
-                  {companyContactLine}
-                </p>
-              )}
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left sm:text-right">

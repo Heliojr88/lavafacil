@@ -482,13 +482,13 @@ export function FinanceiroView() {
         )}
       </section>
 
-      {/* New Expense Bottom Sheet (Admin Only, gated for Pátio Organizado) */}
+      {/* New Expense Bottom Sheet (Admin Only, gated for planos Básico e Intermediário) */}
       {isAdmin && (
       <BottomSheet
         open={expenseSheetOpen}
         onClose={() => setExpenseSheetOpen(false)}
         title={
-          isPro ? 'Registrar Nova Saída / Gasto' : 'Recurso do Plano Gestão Total Pro'
+          isPro ? 'Registrar Nova Saída / Gasto' : 'Recurso do Plano Completo'
         }
         subtitle={
           isPro

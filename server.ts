@@ -7,10 +7,14 @@ import {
   createMercadoPagoPreference,
   getMercadoPagoConfig,
   isValidTenantId,
+  parseStrictBillingCycle,
   parseStrictPlanId,
+  parseStrictPlanTier,
   processMercadoPagoPaymentById,
   resolveAppBaseUrl,
   SERVER_PLAN_CATALOG,
+  SERVER_TIER_CATALOG,
+  tierToBasePlanId,
   verifyEmpresaMercadoPagoPayment,
   verifyMercadoPagoWebhookSignature,
 } from './server/mercadopago.ts';
@@ -85,6 +89,7 @@ async function startServer() {
       configured: cfg.isConfigured,
       sandbox: cfg.isSandbox,
       plans: Object.values(SERVER_PLAN_CATALOG),
+      tiers: Object.values(SERVER_TIER_CATALOG),
     });
   });
 
@@ -99,9 +104,11 @@ async function startServer() {
           return;
         }
 
-        const { empresaId, planId } = (req.body || {}) as {
+        const { empresaId, planId, planTier, billingCycle } = (req.body || {}) as {
           empresaId?: unknown;
           planId?: unknown;
+          planTier?: unknown;
+          billingCycle?: unknown;
         };
 
         if (!isValidTenantId(empresaId)) {
@@ -109,14 +116,23 @@ async function startServer() {
           return;
         }
 
-        const strictPlan = parseStrictPlanId(planId);
+        const parsedTier = parseStrictPlanTier(planTier ?? planId);
+        const strictPlan =
+          parseStrictPlanId(planId) ||
+          (parsedTier ? tierToBasePlanId(parsedTier) : null);
+
         if (!strictPlan) {
           res.status(400).json({
             error:
-              'Plano inválido. Escolha "patio_organizado" ou "gestao_total".',
+              'Plano inválido. Escolha Básico, Intermediário ou Completo.',
           });
           return;
         }
+
+        const resolvedTier =
+          parsedTier ||
+          (strictPlan === 'gestao_total' ? 'completo' : 'basico');
+        const resolvedCycle = parseStrictBillingCycle(billingCycle);
 
         if (!canManageEmpresaBilling(authCheck.caller, empresaId)) {
           res.status(403).json({
@@ -140,6 +156,8 @@ async function startServer() {
           empresaEmail: String(emp.email || authCheck.caller.email || ''),
           nomeDono: String(emp.nomeDono || 'Proprietário'),
           planId: strictPlan,
+          planTier: resolvedTier,
+          billingCycle: resolvedCycle,
           initiatedByUid: authCheck.caller.uid,
           appBaseUrl: resolveAppBaseUrl(req),
         });

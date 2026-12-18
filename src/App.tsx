@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   CreditCard,
   Crown,
-  Droplets,
   Home,
   Lock,
   Megaphone,
@@ -13,6 +12,7 @@ import {
   Package,
   RotateCcw,
   Settings,
+  Sparkles,
   Sun,
   Users,
   Wallet,
@@ -36,10 +36,12 @@ import { PrivacyPolicyPage } from './components/PrivacyPolicyPage';
 import { TermsOfUsePage } from './components/TermsOfUsePage';
 import { NotFoundPage } from './components/NotFoundPage';
 import { ProUpgradeGate } from './components/ProUpgradeGate';
+import { PlansComparisonModal } from './components/PlansComparisonModal';
+import { CompanyLogo } from './components/CompanyLogo';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SEED_EMPRESA_A_ID } from './data/seedData';
 import { verifyMercadoPagoPayment } from './services/mercadopagoClient';
-import { isEmpresaExpired } from './utils/plans';
+import { TIER_CATALOG, isEmpresaExpired } from './utils/plans';
 import {
   APP_ROUTES,
   normalizePathname,
@@ -78,6 +80,10 @@ function LavaFacilShell() {
     state,
     currentUser,
     activeEmpresa,
+    currentPlanTier,
+    currentBillingCycle,
+    planCapabilities,
+    trialInfo,
     isPro,
     isAdmin,
     isCaixa,
@@ -101,6 +107,7 @@ function LavaFacilShell() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const [plansModalOpen, setPlansModalOpen] = useState(false);
   const [dismissConfigNotice, setDismissConfigNotice] = useState(false);
   const [dismissedAnnouncementAt, setDismissedAnnouncementAt] = useState<
     string | null
@@ -131,6 +138,7 @@ function LavaFacilShell() {
   useEffect(() => {
     setSettingsOpen(false);
     setAlertsOpen(false);
+    setPlansModalOpen(false);
     setConfirmReset(false);
     setDismissedAnnouncementAt(null);
   }, [currentUser?.id, currentUser?.empresaId]);
@@ -158,6 +166,8 @@ function LavaFacilShell() {
         'mp_status',
         'empresaId',
         'plan',
+        'tier',
+        'cycle',
         'collection_id',
         'collection_status',
         'payment_id',
@@ -289,6 +299,14 @@ function LavaFacilShell() {
 
   const renderActiveScreen = () => {
     if (isCaixa) {
+      if (!planCapabilities.allowCaixa) {
+        return (
+          <ProUpgradeGate
+            requiredTier="intermediario"
+            featureName="Frente de Caixa Dedicada"
+          />
+        );
+      }
       return activeTab === 'financeiro' ? <FinanceiroView /> : <CaixaView />;
     }
     if (!isAdmin) {
@@ -319,6 +337,10 @@ function LavaFacilShell() {
     : isRecepcionista
     ? 'Recepcionista'
     : 'Funcionário';
+
+  const companyDisplayName =
+    (state.shopSettings.name || activeEmpresa?.nomeFantasia || '').trim() ||
+    'LavaFácil';
 
   const isEmpresaLocked =
     Boolean(currentUser) &&
@@ -384,13 +406,19 @@ function LavaFacilShell() {
           {/* Top App Bar */}
           <header className="no-print sticky top-0 z-30 w-full border-b border-border bg-surface-glass">
             <div className="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 md:h-16 lg:px-8">
-              <div className="flex min-w-0 shrink-0 items-center gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/15 text-primary shadow-[0_0_16px_color-mix(in_oklch,var(--primary)_25%,transparent)]">
-                  <Droplets className="h-4.5 w-4.5" />
-                </div>
+              <div className="flex min-w-0 items-center gap-2.5">
+                <CompanyLogo
+                  logoDataUrl={state.shopSettings.logoDataUrl}
+                  companyName={companyDisplayName}
+                  size="md"
+                  variant="header"
+                />
                 <div className="min-w-0 leading-tight">
-                  <span className="block whitespace-nowrap font-display text-base font-extrabold tracking-tight text-foreground sm:text-lg">
-                    LavaFácil
+                  <span
+                    title={companyDisplayName}
+                    className="block max-w-[145px] truncate whitespace-nowrap font-display text-sm font-extrabold tracking-tight text-foreground sm:max-w-[210px] sm:text-base lg:max-w-[260px] lg:text-lg"
+                  >
+                    {companyDisplayName}
                   </span>
                   <span
                     title={
@@ -475,20 +503,28 @@ function LavaFacilShell() {
               {/* Header actions: Plan Badge + Admin Alerts + Profile / Settings + Theme toggle */}
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 {isAdmin && activeEmpresa && (
-                  <span
-                    className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold whitespace-nowrap ${
-                      isPro
-                        ? 'border-accent/40 bg-accent/15 text-accent'
-                        : 'border-border bg-surface/80 text-muted-foreground'
+                  <button
+                    type="button"
+                    onClick={() => setPlansModalOpen(true)}
+                    title="Ver planos e comparativo"
+                    className={`hidden sm:inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                      currentPlanTier === 'completo'
+                        ? 'border-primary/40 bg-primary/12 text-sky-800 hover:bg-primary/20 dark:text-primary'
+                        : currentPlanTier === 'intermediario'
+                        ? 'border-accent/45 bg-accent/15 text-amber-800 hover:bg-accent/25 dark:text-accent'
+                        : 'border-border bg-surface/80 text-foreground hover:border-primary/40'
                     }`}
                   >
-                    {isPro && <Crown className="h-3 w-3 text-accent" />}
-                    <span>
-                      {isPro
-                        ? 'Plano Gestão Total Pro'
-                        : 'Plano Pátio Organizado'}
-                    </span>
-                  </span>
+                    {currentPlanTier !== 'basico' && (
+                      <Crown className="h-3.5 w-3.5 text-accent" />
+                    )}
+                    <span>Plano {TIER_CATALOG[currentPlanTier].title}</span>
+                    {trialInfo.isTrial && (
+                      <span className="font-kpi tabular-nums rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                        {trialInfo.daysRemaining}d grátis
+                      </span>
+                    )}
+                  </button>
                 )}
                 {isAdmin && (
                   <button
@@ -595,13 +631,51 @@ function LavaFacilShell() {
                   </div>
                 )}
 
-              {isAdmin && activeEmpresa && !isPro && (
-                <div className="no-print mb-3 flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-glass px-3 py-1.5 text-xs font-semibold text-foreground sm:hidden">
-                  <span>Plano Pátio Organizado</span>
-                  <span className="font-kpi text-[11px] text-muted-foreground">
-                    Básico
-                  </span>
+              {isAdmin && activeEmpresa && trialInfo.isTrial && (
+                <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Sparkles className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span className="text-foreground">
+                      <strong>Teste grátis de 7 dias ativo</strong> ·{' '}
+                      <span className="font-kpi tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
+                        {trialInfo.daysRemaining}{' '}
+                        {trialInfo.daysRemaining === 1
+                          ? 'dia restante'
+                          : 'dias restantes'}
+                      </span>
+                      {trialInfo.trialEndsAt ? (
+                        <span className="text-muted-foreground">
+                          {' '}
+                          (até{' '}
+                          {trialInfo.trialEndsAt.split('-').reverse().join('/')})
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPlansModalOpen(true)}
+                    className="min-h-[32px] rounded-lg border border-emerald-500/40 bg-emerald-600 px-3 text-[11px] font-extrabold text-white transition-colors hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950"
+                  >
+                    Ver planos e assinar
+                  </button>
                 </div>
+              )}
+
+              {isAdmin && activeEmpresa && (
+                <button
+                  type="button"
+                  onClick={() => setPlansModalOpen(true)}
+                  className="no-print mb-3 flex w-full items-center justify-between gap-2 rounded-xl border border-border bg-surface-glass px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 sm:hidden"
+                >
+                  <span>
+                    Plano {TIER_CATALOG[currentPlanTier].title} ·{' '}
+                    {currentBillingCycle === 'anual' ? 'Anual' : 'Mensal'}
+                  </span>
+                  <span className="font-kpi text-[11px] font-bold text-sky-700 dark:text-primary">
+                    Comparar planos
+                  </span>
+                </button>
               )}
               {isAdmin && !firebaseConfigured && !dismissConfigNotice && (
                 <div className="no-print mb-3 flex items-center justify-between gap-2 rounded-xl border border-accent/40 bg-accent/10 px-3.5 py-2.5 text-xs text-foreground">
@@ -763,6 +837,11 @@ function LavaFacilShell() {
           <AdminAlertsSheet
             open={alertsOpen}
             onClose={() => setAlertsOpen(false)}
+          />
+
+          <PlansComparisonModal
+            open={plansModalOpen}
+            onClose={() => setPlansModalOpen(false)}
           />
         </div>
       )}

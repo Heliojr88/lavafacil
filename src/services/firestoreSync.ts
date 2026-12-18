@@ -52,6 +52,10 @@ import {
   toFirestoreUsuarioPerfil,
 } from '../utils/roles';
 import {
+  buildNormalizedOrderServiceAndNotes,
+  sanitizeFirestoreId,
+} from '../utils/orders';
+import {
   auth,
   cleanFirestorePayload,
   db,
@@ -360,6 +364,15 @@ export function buildEmpresaConfigPayload(
       neighborhood: shopSettings.neighborhood || '',
       city: shopSettings.city || '',
       state: shopSettings.state || '',
+      logoDataUrl:
+        typeof shopSettings.logoDataUrl === 'string' &&
+        shopSettings.logoDataUrl.trim()
+          ? shopSettings.logoDataUrl.trim()
+          : undefined,
+      planTier: shopSettings.planTier,
+      billingCycle: shopSettings.billingCycle,
+      isTrial: typeof shopSettings.isTrial === 'boolean' ? shopSettings.isTrial : undefined,
+      trialEndsAt: shopSettings.trialEndsAt || undefined,
     }),
     serviceCatalog: serviceCatalog.slice(0, 100).map((s) =>
       cleanFirestorePayload({
@@ -622,67 +635,115 @@ export function vehicleCustomerToDoc(
   customer: Customer | undefined,
   empresaId: string
 ) {
+  const cleanPlate =
+    (vehicle.plate || '').trim().toUpperCase().slice(0, 16) || 'SEMPLACA';
+  const cleanModel =
+    (vehicle.model || '').trim().slice(0, 120) || 'Veículo';
+  const cleanColor = (vehicle.color || '').trim().slice(0, 60);
+  const cleanCustomerName =
+    (customer?.name || '').trim().slice(0, 120) || 'Cliente';
+
   return cleanFirestorePayload({
     id: vehicle.id,
     empresaId,
-    plate: vehicle.plate,
-    model: vehicle.model,
-    color: vehicle.color || '',
-    fipeValue: Number(vehicle.fipeValue) || 0,
-    fipeCode: vehicle.fipeCode,
-    fipeReference: vehicle.fipeReference,
+    plate: cleanPlate,
+    model: cleanModel,
+    color: cleanColor,
+    fipeValue: Math.max(0, Number(vehicle.fipeValue) || 0),
+    fipeCode: vehicle.fipeCode
+      ? String(vehicle.fipeCode).trim().slice(0, 32)
+      : undefined,
+    fipeReference: vehicle.fipeReference
+      ? String(vehicle.fipeReference).trim().slice(0, 64)
+      : undefined,
     customerId: vehicle.customerId,
-    customerName: customer?.name || 'Cliente',
-    customerPhone: customer?.phone || '',
-    customerCpf: customer?.cpf || '',
-    customerEmail: customer?.email || '',
-    customerCreatedAt: customer?.createdAt || new Date().toISOString(),
+    customerName: cleanCustomerName,
+    customerPhone: (customer?.phone || '').trim().slice(0, 40),
+    customerCpf: (customer?.cpf || '').trim().slice(0, 32),
+    customerEmail: (customer?.email || '').trim().slice(0, 140),
+    customerCreatedAt: (
+      customer?.createdAt || new Date().toISOString()
+    ).slice(0, 64),
   });
 }
 
 export function orderToAtendimentoDoc(order: WashOrder, empresaId: string) {
+  const cleanPlate =
+    (order.plate || '').trim().toUpperCase().slice(0, 16) || 'SEMPLACA';
+  const normalizedService = buildNormalizedOrderServiceAndNotes({
+    rawServiceType: order.serviceType,
+    existingNotes: order.notes,
+  });
+  const safePrice = Math.max(
+    0,
+    Math.round((Number(order.price) || 0) * 100) / 100
+  );
+  const rawCommission = Number(order.commissionPercent) || 0;
+  const safeCommission = Math.min(100, Math.max(0, rawCommission));
+  const safeStaffId = sanitizeFirestoreId(order.staffId);
+  const safeInstallments =
+    typeof order.installments === 'number' &&
+    order.installments >= 1 &&
+    order.installments <= 12
+      ? Math.round(order.installments)
+      : undefined;
+
+  const optStr = (value: string | undefined, maxLen: number) => {
+    if (!value) return undefined;
+    const trimmed = value.trim().slice(0, maxLen);
+    return trimmed || undefined;
+  };
+
+  const optNonNegNum = (value: number | undefined) =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.max(0, value)
+      : undefined;
+
   return cleanFirestorePayload({
     id: order.id,
     empresaId,
-    plate: order.plate,
+    plate: cleanPlate,
     vehicleId: order.vehicleId,
     customerId: order.customerId,
-    serviceType: order.serviceType,
-    price: Number(order.price) || 0,
+    serviceType: normalizedService.serviceType,
+    price: safePrice,
     status: order.status,
-    staffId: order.staffId && order.staffId.trim() ? order.staffId.trim() : undefined,
-    commissionPercent: Number(order.commissionPercent) || 0,
+    staffId: safeStaffId,
+    commissionPercent: safeCommission,
     commissionPaid: Boolean(order.commissionPaid),
     commissionSettled:
       order.commissionSettled !== undefined
         ? Boolean(order.commissionSettled)
         : undefined,
-    paymentMethod: order.paymentMethod || undefined,
-    grossAmount: order.grossAmount,
-    cardFeePercent: order.cardFeePercent,
-    cardFeeAmount: order.cardFeeAmount,
-    netAmount: order.netAmount,
-    installments: order.installments,
-    discountAmount: order.discountAmount,
-    discountAuthorizedBy: order.discountAuthorizedBy || undefined,
+    paymentMethod: optStr(order.paymentMethod, 80),
+    grossAmount: optNonNegNum(order.grossAmount),
+    cardFeePercent: optNonNegNum(order.cardFeePercent),
+    cardFeeAmount: optNonNegNum(order.cardFeeAmount),
+    netAmount: optNonNegNum(order.netAmount),
+    installments: safeInstallments,
+    discountAmount: optNonNegNum(order.discountAmount),
+    discountAuthorizedBy: optStr(order.discountAuthorizedBy, 120),
     version:
       typeof order.version === 'number' && order.version >= 1
         ? order.version
         : 1,
-    updatedAt: order.updatedAt || order.statusChangedAt || order.createdAt,
-    updatedByName: order.updatedByName || undefined,
-    refundedAt: order.refundedAt || undefined,
-    refundedByName: order.refundedByName || undefined,
-    refundReason: order.refundReason || undefined,
-    canceledAt: order.canceledAt || undefined,
-    canceledByName: order.canceledByName || undefined,
-    cancelReason: order.cancelReason || undefined,
-    notes: order.notes || undefined,
-    createdAt: order.createdAt,
-    statusChangedAt: order.statusChangedAt || order.createdAt,
-    completedAt: order.completedAt || undefined,
-    createdByName: order.createdByName || undefined,
-    completedByName: order.completedByName || undefined,
+    updatedAt: (order.updatedAt || order.statusChangedAt || order.createdAt).slice(
+      0,
+      64
+    ),
+    updatedByName: optStr(order.updatedByName, 120),
+    refundedAt: optStr(order.refundedAt, 64),
+    refundedByName: optStr(order.refundedByName, 120),
+    refundReason: optStr(order.refundReason, 240),
+    canceledAt: optStr(order.canceledAt, 64),
+    canceledByName: optStr(order.canceledByName, 120),
+    cancelReason: optStr(order.cancelReason, 240),
+    notes: normalizedService.notes,
+    createdAt: (order.createdAt || new Date().toISOString()).slice(0, 64),
+    statusChangedAt: optStr(order.statusChangedAt || order.createdAt, 64),
+    completedAt: optStr(order.completedAt, 64),
+    createdByName: optStr(order.createdByName, 120),
+    completedByName: optStr(order.completedByName, 120),
   });
 }
 
@@ -1410,9 +1471,10 @@ export async function registerEmpresaAndOwnerInFirestore(params: {
 export async function createEmpresaBySuperAdminInFirestore(params: {
   empresa: EmpresaRecord;
   adminProfile: AdminProfile;
+  logoDataUrl?: string;
 }): Promise<void> {
   if (!db) return;
-  const { empresa, adminProfile } = params;
+  const { empresa, adminProfile, logoDataUrl } = params;
   try {
     const batch = writeBatch(db);
     const shouldIncludeDueAt =
@@ -1427,7 +1489,9 @@ export async function createEmpresaBySuperAdminInFirestore(params: {
       doc(db, COL_USUARIOS, adminProfile.id),
       adminToUsuarioDoc(adminProfile, empresa.id)
     );
-    const emptyTenant = createEmptyTenantState(empresa, adminProfile);
+    const emptyTenant = createEmptyTenantState(empresa, adminProfile, {
+      logoDataUrl,
+    });
     batch.set(
       doc(db, COL_EMPRESA_CONFIG, empresa.id),
       buildEmpresaConfigPayload(
@@ -2710,7 +2774,15 @@ export function subscribeToLavaFacilCollections(
           ...prev,
           empresaId,
           shopSettings: data.shopSettings
-            ? { ...prev.shopSettings, ...data.shopSettings }
+            ? {
+                ...prev.shopSettings,
+                ...data.shopSettings,
+                logoDataUrl:
+                  typeof data.shopSettings.logoDataUrl === 'string' &&
+                  data.shopSettings.logoDataUrl.trim()
+                    ? data.shopSettings.logoDataUrl.trim()
+                    : undefined,
+              }
             : prev.shopSettings,
           serviceCatalog: Array.isArray(data.serviceCatalog)
             ? (data.serviceCatalog as ServiceCatalogItem[])
@@ -2760,8 +2832,7 @@ export function subscribeToLavaFacilCollections(
         limit(100)
       ),
       (snap) => {
-        let nextAdmin: AdminProfile | null = null;
-        const nextStaff: StaffMember[] = [];
+        const parsedUsuarios: UsuarioPerfilDoc[] = [];
         snap.forEach((docSnap) => {
           const parsed = parseUsuarioSnapshot(
             docSnap.id,
@@ -2771,18 +2842,34 @@ export function subscribeToLavaFacilCollections(
           if (parsed.id === options.uid) {
             callbacks.onOwnUsuarioUpdate?.(parsed);
           }
-          if (parsed.perfil === 'admin' && parsed.cargo === 'Administrador') {
-            nextAdmin = {
-              id: parsed.id,
-              empresaId: parsed.empresaId,
-              name: parsed.nome,
-              username: parsed.usuario,
-              email: parsed.email,
-              phone: parsed.telefone,
+          parsedUsuarios.push(parsed);
+        });
+
+        const adminCandidates = parsedUsuarios.filter(
+          (u) => u.perfil === 'admin'
+        );
+        const primaryAdminDoc =
+          adminCandidates.find((u) => u.cargo === 'Administrador') ||
+          adminCandidates[0] ||
+          null;
+
+        const nextAdmin: AdminProfile | null = primaryAdminDoc
+          ? {
+              id: primaryAdminDoc.id,
+              empresaId: primaryAdminDoc.empresaId,
+              name: primaryAdminDoc.nome,
+              username: primaryAdminDoc.usuario,
+              email: primaryAdminDoc.email,
+              phone: primaryAdminDoc.telefone,
               passwordHash: '',
               role: 'admin',
-            };
-          } else if (
+            }
+          : null;
+
+        const nextStaff: StaffMember[] = [];
+        for (const parsed of parsedUsuarios) {
+          if (primaryAdminDoc && parsed.id === primaryAdminDoc.id) continue;
+          if (
             parsed.perfil === 'funcionario' ||
             parsed.perfil === 'caixa' ||
             parsed.perfil === 'admin'
@@ -2804,7 +2891,7 @@ export function subscribeToLavaFacilCollections(
               defaultCommissionPercent: parsed.comissao,
             });
           }
-        });
+        }
         nextStaff.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
         callbacks.onPatchState((prev) => ({
           ...prev,
@@ -2823,7 +2910,7 @@ export function subscribeToLavaFacilCollections(
     query(
       collection(db, COL_CLIENTES_VEICULOS),
       where('empresaId', '==', empresaId),
-      limit(300)
+      limit(500)
     ),
     (snap) => {
       const vehiclesList: Vehicle[] = [];
@@ -2871,7 +2958,7 @@ export function subscribeToLavaFacilCollections(
     query(
       collection(db, COL_ATENDIMENTOS),
       where('empresaId', '==', empresaId),
-      limit(300)
+      limit(500)
     ),
     (snap) => {
       const ordersList: WashOrder[] = [];

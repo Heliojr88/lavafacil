@@ -6,6 +6,7 @@ import {
   Crown,
   Droplets,
   ExternalLink,
+  Layers,
   Loader2,
   LogOut,
   MessageCircle,
@@ -22,14 +23,20 @@ import {
   fetchMercadoPagoStatus,
   verifyMercadoPagoPayment,
 } from '../services/mercadopagoClient';
-import { EmpresaPlan } from '../types/lavafacil';
+import { BillingCycle, PlanTierId } from '../types/lavafacil';
 import {
-  PLAN_LIST,
+  TIER_CATALOG,
+  TIER_LIST,
   getEmpresaPlanFullLabel,
+  getTierNumericPrice,
   isEmpresaExpired,
-  normalizeEmpresaPlan,
+  resolveEmpresaBillingCycle,
+  resolveEmpresaPlanTier,
+  tierToBaseEmpresaPlan,
 } from '../utils/plans';
 import { APP_ROUTES } from '../utils/routes';
+import { BottomSheet } from './BottomSheet';
+import { PlansShowcase } from './PlansShowcase';
 
 function formatDueDateBR(ymd?: string): string {
   if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd.trim())) return '';
@@ -43,6 +50,7 @@ interface EmpresaLockScreenProps {
 
 export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
   const {
+    state,
     activeEmpresa,
     justRegisteredEmpresa,
     currentUser,
@@ -53,9 +61,13 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
     logout,
   } = useLavaFacil();
 
-  const [selectedPlan, setSelectedPlan] = useState<EmpresaPlan>(() =>
-    normalizeEmpresaPlan(activeEmpresa?.plano)
+  const [selectedTier, setSelectedTier] = useState<PlanTierId>(() =>
+    resolveEmpresaPlanTier(activeEmpresa, state.shopSettings)
   );
+  const [selectedCycle, setSelectedCycle] = useState<BillingCycle>(() =>
+    resolveEmpresaBillingCycle(activeEmpresa, state.shopSettings)
+  );
+  const [compareOpen, setCompareOpen] = useState(false);
   const [mpAvailable, setMpAvailable] = useState<boolean | null>(null);
   const [mpSandbox, setMpSandbox] = useState(true);
   const [creatingCheckout, setCreatingCheckout] = useState(false);
@@ -65,10 +77,13 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
   const [checkoutError, setCheckoutError] = useState('');
 
   useEffect(() => {
-    if (activeEmpresa?.plano) {
-      setSelectedPlan(normalizeEmpresaPlan(activeEmpresa.plano));
+    if (activeEmpresa) {
+      setSelectedTier(resolveEmpresaPlanTier(activeEmpresa, state.shopSettings));
+      setSelectedCycle(
+        resolveEmpresaBillingCycle(activeEmpresa, state.shopSettings)
+      );
     }
-  }, [activeEmpresa?.plano]);
+  }, [activeEmpresa, state.shopSettings]);
 
   useEffect(() => {
     let active = true;
@@ -101,8 +116,14 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
     firebaseConfigured;
 
   const supportWhatsappUrl = buildSupportWhatsAppUrl(
-    `Olá! Preciso de suporte sobre o acesso do lava-jato "${activeEmpresa?.nomeFantasia || ''}" no LavaFácil.`
+    `Olá! Preciso de suporte sobre o acesso do lava-jato "${
+      activeEmpresa?.nomeFantasia || ''
+    }" no LavaFácil (Plano ${TIER_CATALOG[selectedTier].title} ${
+      selectedCycle === 'anual' ? 'Anual' : 'Mensal'
+    }).`
   );
+
+  const selectedPrice = getTierNumericPrice(selectedTier, selectedCycle);
 
   const handleCreateCheckout = async () => {
     if (!activeEmpresa?.id || creatingCheckout) return;
@@ -111,7 +132,9 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
     try {
       const res = await createMercadoPagoCheckout({
         empresaId: activeEmpresa.id,
-        planId: selectedPlan,
+        planId: tierToBaseEmpresaPlan(selectedTier),
+        planTier: selectedTier,
+        billingCycle: selectedCycle,
       });
       setCheckoutData(res);
       showToast('Link de pagamento Mercado Pago gerado!');
@@ -153,6 +176,11 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
     }
   };
 
+  const currentCheckoutMatches =
+    Boolean(checkoutData) &&
+    (checkoutData?.planTier || 'basico') === selectedTier &&
+    (checkoutData?.billingCycle || 'mensal') === selectedCycle;
+
   return (
     <div className="flex min-h-screen w-full flex-col bg-background luxury-glow-bg text-foreground transition-colors">
       <header className="w-full border-b border-border bg-surface-glass">
@@ -185,7 +213,7 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-4 py-8 sm:px-6">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-4 py-8 sm:px-6">
         <div className="luxury-card rounded-2xl p-6 shadow-2xl sm:p-8">
           {isPending ? (
             <div className="space-y-4 text-center">
@@ -205,8 +233,8 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
                 </h1>
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   {justRegisteredEmpresa
-                    ? 'Cadastro recebido com sucesso! Conclua o pagamento da primeira mensalidade pelo Mercado Pago ou fale com nossa equipe para liberar seu painel.'
-                    : 'Seu acesso está aguardando confirmação da mensalidade. Assim que o pagamento for aprovado, seu painel é liberado automaticamente.'}
+                    ? 'Cadastro recebido com sucesso! Conclua o pagamento pelo Mercado Pago ou fale com nossa equipe para liberar seu painel.'
+                    : 'Seu acesso está aguardando confirmação da assinatura. Assim que o pagamento for aprovado, seu painel é liberado automaticamente.'}
                 </p>
               </div>
             </div>
@@ -218,11 +246,11 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
 
               <div className="space-y-2">
                 <h1 className="font-display text-xl font-extrabold text-foreground">
-                  Mensalidade vencida — acesso suspenso
+                  Assinatura vencida — acesso suspenso
                 </h1>
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   O plano do seu lava-jato venceu
-                  {dueDateLabel ? ` em ${dueDateLabel}` : ''}. Renove por +30 dias via Pix, Boleto ou Cartão pelo Mercado Pago para liberar o sistema imediatamente.
+                  {dueDateLabel ? ` em ${dueDateLabel}` : ''}. Renove no ciclo Mensal ou Anual (2 meses grátis) via Pix, Boleto ou Cartão para liberar o sistema imediatamente.
                 </p>
               </div>
             </div>
@@ -237,7 +265,7 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
                   Acesso temporariamente suspenso
                 </h1>
                 <p className="text-sm leading-relaxed text-muted-foreground">
-                  Acesso temporariamente suspenso — mensalidade pendente. Regularize pelo Mercado Pago ou entre em contato com o suporte para reativar.
+                  Acesso temporariamente suspenso — assinatura pendente. Regularize pelo Mercado Pago ou entre em contato com o suporte para reativar.
                 </p>
               </div>
             </div>
@@ -254,14 +282,18 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
               <div className="flex items-center justify-between gap-3 py-2.5">
                 <span className="text-muted-foreground">Plano atual</span>
                 <span className="font-semibold text-sky-700 dark:text-primary">
-                  {getEmpresaPlanFullLabel(activeEmpresa.plano)}
+                  {getEmpresaPlanFullLabel(
+                    activeEmpresa.plano,
+                    activeEmpresa,
+                    state.shopSettings
+                  )}
                 </span>
               </div>
               {dueDateLabel && (
                 <div className="flex items-center justify-between gap-3 py-2.5">
                   <span className="text-muted-foreground">Vencimento</span>
                   <span
-                    className={`font-kpi font-bold ${
+                    className={`font-kpi tabular-nums font-bold ${
                       isExpired
                         ? 'text-rose-600 dark:text-rose-400'
                         : 'text-foreground'
@@ -282,53 +314,122 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
 
           {/* Checkout Pro Mercado Pago para Administrador da loja */}
           {canPayOnline ? (
-            <div className="mt-5 space-y-3 rounded-2xl border border-primary/30 bg-primary/5 p-4">
+            <div className="mt-5 space-y-3.5 rounded-2xl border border-primary/30 bg-primary/5 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-primary">
                   <CreditCard className="h-4 w-4" />
                   <span>Pagamento Automático · Mercado Pago</span>
                 </div>
-                {mpAvailable && mpSandbox && (
-                  <span className="rounded-md border border-accent/40 bg-accent/15 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-800 dark:text-accent">
-                    Ambiente Sandbox (Teste)
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {mpAvailable && mpSandbox && (
+                    <span className="rounded-md border border-accent/40 bg-accent/15 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-800 dark:text-accent">
+                      Sandbox
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setCompareOpen(true)}
+                    className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-[11px] font-bold text-foreground hover:border-primary/40"
+                  >
+                    <Layers className="h-3 w-3 text-primary" />
+                    <span>Compare os planos</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {PLAN_LIST.map((planOpt) => {
-                  const isSelected = selectedPlan === planOpt.id;
-                  const isProOpt = planOpt.id === 'gestao_total';
+              {/* Alternância Mensal x Anual */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  role="group"
+                  aria-label="Ciclo da assinatura"
+                  className="inline-flex rounded-xl border border-border bg-surface p-0.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCycle('mensal');
+                      setCheckoutData(null);
+                      setCheckoutError('');
+                    }}
+                    className={`min-h-[34px] rounded-lg px-3 text-xs font-bold transition-colors ${
+                      selectedCycle === 'mensal'
+                        ? 'bg-primary text-slate-950'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Mensal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCycle('anual');
+                      setCheckoutData(null);
+                      setCheckoutError('');
+                    }}
+                    className={`min-h-[34px] rounded-lg px-3 text-xs font-bold transition-colors ${
+                      selectedCycle === 'anual'
+                        ? 'bg-accent text-slate-950'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Anual (2 meses grátis)
+                  </button>
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  {selectedCycle === 'anual'
+                    ? 'Pague 10 meses e use 12'
+                    : 'Renovação de 30 dias'}
+                </span>
+              </div>
+
+              {/* 3 Planos */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {TIER_LIST.map((tierOpt) => {
+                  const isSelected = selectedTier === tierOpt.id;
+                  const priceMain =
+                    selectedCycle === 'anual'
+                      ? tierOpt.annualPriceLabel
+                      : tierOpt.monthlyPriceLabel;
                   return (
                     <button
-                      key={planOpt.id}
+                      key={tierOpt.id}
                       type="button"
                       onClick={() => {
-                        setSelectedPlan(planOpt.id);
+                        setSelectedTier(tierOpt.id);
                         setCheckoutData(null);
                         setCheckoutError('');
                       }}
-                      className={`flex flex-col rounded-xl border p-3 text-left transition-all ${
+                      className={`flex flex-col justify-between rounded-xl border p-3 text-left transition-all ${
                         isSelected
-                          ? isProOpt
+                          ? tierOpt.recommended
                             ? 'border-accent bg-accent/15 shadow-sm'
                             : 'border-primary bg-primary/15 shadow-sm'
                           : 'border-border bg-surface/70 hover:border-primary/40'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1 text-xs font-extrabold text-foreground">
-                          {isProOpt && (
-                            <Crown className="h-3.5 w-3.5 text-accent" />
+                      <div>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="flex items-center gap-1 text-xs font-extrabold text-foreground">
+                            {tierOpt.recommended && (
+                              <Crown className="h-3.5 w-3.5 text-accent" />
+                            )}
+                            <span>{tierOpt.title}</span>
+                          </span>
+                          {tierOpt.recommended && (
+                            <span className="rounded bg-accent px-1.5 py-0.5 text-[9px] font-extrabold text-slate-950">
+                              Recomendado
+                            </span>
                           )}
-                          <span>{planOpt.title}</span>
-                        </span>
-                        <span className="font-kpi text-xs font-extrabold text-primary">
-                          {planOpt.priceLabel}
-                        </span>
+                        </div>
+                        <p className="font-kpi tabular-nums mt-1.5 text-sm font-extrabold text-sky-700 dark:text-primary">
+                          {priceMain}
+                          <span className="text-[11px] font-medium text-muted-foreground">
+                            {selectedCycle === 'anual' ? '/ano' : '/mês'}
+                          </span>
+                        </p>
                       </div>
-                      <span className="mt-1 text-[11px] leading-snug text-muted-foreground">
-                        {planOpt.shortDesc}
+                      <span className="mt-1.5 text-[11px] leading-snug text-muted-foreground">
+                        {tierOpt.userLimitLabel}
                       </span>
                     </button>
                   );
@@ -341,7 +442,7 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {!checkoutData || checkoutData.planId !== selectedPlan ? (
+                  {!currentCheckoutMatches ? (
                     <button
                       type="button"
                       disabled={creatingCheckout}
@@ -357,23 +458,25 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
                       )}
                       <span>
                         {creatingCheckout
-                          ? 'Gerando Checkout Pro...'
-                          : 'Pagar com Mercado Pago (Pix, Boleto ou Cartão)'}
+                          ? 'Gerando Checkout...'
+                          : `Pagar ${TIER_CATALOG[selectedTier].title} — R$ ${selectedPrice
+                              .toFixed(2)
+                              .replace('.', ',')}`}
                       </span>
                     </button>
                   ) : (
                     <div className="space-y-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3">
                       <p className="text-xs font-semibold text-foreground">
                         Checkout pronto para{' '}
-                        <strong>{checkoutData.planTitle}</strong> (
-                        {checkoutData.amount.toLocaleString('pt-BR', {
+                        <strong>{checkoutData?.planTitle}</strong> (
+                        {checkoutData?.amount.toLocaleString('pt-BR', {
                           style: 'currency',
                           currency: 'BRL',
                         })}
                         ):
                       </p>
                       <a
-                        href={checkoutData.checkoutUrl}
+                        href={checkoutData?.checkoutUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-extrabold text-white transition-colors hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950"
@@ -403,7 +506,7 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
                     </div>
                   )}
 
-                  {!checkoutData && (
+                  {!currentCheckoutMatches && (
                     <button
                       type="button"
                       disabled={verifyingPayment}
@@ -417,7 +520,9 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
                       ) : (
                         <RefreshCw className="h-3.5 w-3.5" />
                       )}
-                      <span>Já paguei pelo Mercado Pago · Conferir liberação</span>
+                      <span>
+                        Já paguei pelo Mercado Pago · Conferir liberação
+                      </span>
                     </button>
                   )}
                 </div>
@@ -495,6 +600,32 @@ export function EmpresaLockScreen({ onNavigate }: EmpresaLockScreenProps) {
           </div>
         </div>
       </div>
+
+      <BottomSheet
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        title="Compare os 3 planos LavaFácil"
+        subtitle="Escolha um plano e feche para gerar o pagamento"
+        maxWidthClass="sm:max-w-5xl"
+      >
+        <PlansShowcase
+          mode="landing"
+          billingCycle={selectedCycle}
+          onBillingCycleChange={(c) => {
+            setSelectedCycle(c);
+            setCheckoutData(null);
+          }}
+          selectedTier={selectedTier}
+          onSelectTier={(tier, cycle) => {
+            setSelectedTier(tier);
+            setSelectedCycle(cycle);
+            setCheckoutData(null);
+            setCompareOpen(false);
+          }}
+          showComparisonTable
+          compact
+        />
+      </BottomSheet>
     </div>
   );
 }

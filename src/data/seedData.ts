@@ -6,6 +6,11 @@ import {
 } from '../types/lavafacil';
 import { DEFAULT_PAYMENT_FEES, SERVICE_CATALOG } from './fipeCatalog';
 import { hashPassword } from '../utils/auth';
+import {
+  resolveEmpresaBillingCycle,
+  resolveEmpresaPlanTier,
+  resolveEmpresaTrialInfo,
+} from '../utils/plans';
 
 export const SEED_PLATFORM_EMPRESA_ID = 'plataforma';
 export const SEED_EMPRESA_A_ID = 'emp_modelo_a';
@@ -151,7 +156,7 @@ export function createInitialEmpresasSeed(): EmpresaRecord[] {
       createdAt: daysAgoIso(25, 10),
       approvedAt: daysAgoIso(25, 11),
       dueDate: daysAheadDate(20),
-      internalNotes: 'Empresa modelo ativa no plano Gestão Total Pro.',
+      internalNotes: 'Empresa modelo ativa no plano Completo.',
       assinaturaStatusPagamento: 'pago',
       assinaturaMetodo: 'pix',
       assinaturaGateway: 'manual',
@@ -162,7 +167,7 @@ export function createInitialEmpresasSeed(): EmpresaRecord[] {
         {
           id: 'subpay_seed_a_1',
           dataPagamento: daysAgoIso(10, 14),
-          valor: 79.9,
+          valor: 129.9,
           metodo: 'pix',
           idExterno: 'PIX-MODELO-001',
           plano: 'gestao_total',
@@ -185,7 +190,7 @@ export function createInitialEmpresasSeed(): EmpresaRecord[] {
       createdAt: daysAgoIso(10, 9),
       approvedAt: daysAgoIso(10, 10),
       dueDate: daysAheadDate(25),
-      internalNotes: 'Empresa modelo ativa no plano Pátio Organizado.',
+      internalNotes: 'Empresa modelo ativa no plano Básico. [Plano: Básico | Ciclo: Mensal]',
       assinaturaStatusPagamento: 'pago',
       assinaturaMetodo: 'cartao_credito',
       assinaturaGateway: 'manual',
@@ -196,7 +201,7 @@ export function createInitialEmpresasSeed(): EmpresaRecord[] {
         {
           id: 'subpay_seed_c_1',
           dataPagamento: daysAgoIso(5, 11),
-          valor: 49.9,
+          valor: 59.9,
           metodo: 'cartao_credito',
           idExterno: 'COMP-CARTAO-092',
           plano: 'patio_organizado',
@@ -218,7 +223,7 @@ export function createInitialEmpresasSeed(): EmpresaRecord[] {
       ownerUid: 'adm-b-1',
       createdAt: hoursAgoIso(2),
       dueDate: daysAheadDate(30),
-      internalNotes: 'Cadastro pendente para testar aprovação pelo Super Admin.',
+      internalNotes: 'Cadastro pendente para testar aprovação pelo Super Admin. [Plano: Intermediário | Ciclo: Mensal]',
       assinaturaStatusPagamento: 'pendente',
       assinaturaMetodo: 'pix',
       assinaturaGateway: 'manual',
@@ -231,8 +236,16 @@ export function createInitialEmpresasSeed(): EmpresaRecord[] {
 
 export function createEmptyTenantState(
   empresa: EmpresaRecord,
-  adminProfile: AdminProfile
+  adminProfile: AdminProfile,
+  options?: { logoDataUrl?: string }
 ): LavaFacilState {
+  const resolvedTier = resolveEmpresaPlanTier(empresa);
+  const resolvedCycle = resolveEmpresaBillingCycle(empresa);
+  const resolvedTrial = resolveEmpresaTrialInfo(empresa);
+  const cleanLogo =
+    typeof options?.logoDataUrl === 'string' && options.logoDataUrl.trim()
+      ? options.logoDataUrl.trim()
+      : undefined;
   return {
     empresaId: empresa.id,
     shopSettings: {
@@ -247,6 +260,11 @@ export function createEmptyTenantState(
       neighborhood: '',
       city: empresa.cidade || '',
       state: empresa.uf || '',
+      logoDataUrl: cleanLogo,
+      planTier: resolvedTier,
+      billingCycle: resolvedCycle,
+      isTrial: resolvedTrial.isTrial,
+      trialEndsAt: resolvedTrial.trialEndsAt,
     },
     paymentFees: {
       ...DEFAULT_PAYMENT_FEES,

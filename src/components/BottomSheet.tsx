@@ -7,6 +7,7 @@ interface BottomSheetProps {
   title: string;
   subtitle?: string;
   maxWidthClass?: string;
+  hideOnPrint?: boolean;
   children: React.ReactNode;
 }
 
@@ -16,6 +17,7 @@ export function BottomSheet({
   title,
   subtitle,
   maxWidthClass = 'sm:max-w-xl',
+  hideOnPrint = false,
   children,
 }: BottomSheetProps) {
   useEffect(() => {
@@ -31,7 +33,9 @@ export function BottomSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+      className={`fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4 ${
+        hideOnPrint ? 'no-print' : ''
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label={title}

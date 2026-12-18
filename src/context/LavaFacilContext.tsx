@@ -32,6 +32,7 @@ import {
   AssinaturaStatusPagamento,
   AuthSession,
   AuthenticatedUser,
+  BillingCycle,
   Customer,
   EmpresaPaymentRecord,
   EmpresaPlan,
@@ -41,6 +42,7 @@ import {
   LavaFacilState,
   PaymentFeesConfig,
   PaymentMethod,
+  PlanTierId,
   PlatformAnnouncement,
   ServiceType,
   ShopSettings,
@@ -85,20 +87,37 @@ import {
 } from '../utils/auth';
 import {
   getRoleCapabilities,
+  isFrenteDeCaixaStaffMember,
   isRecepcionistaCargo,
+  isRecepcionistaStaffMember,
   resolveStaffRoleLabel,
   RoleCapabilities,
   toFirestoreUsuarioPerfil,
 } from '../utils/roles';
 import {
+  buildNormalizedOrderServiceAndNotes,
+  sanitizeFirestoreId,
+  translateOrderWriteError,
+} from '../utils/orders';
+import {
+  buildNotesWithPlanMetadata,
   computeDueAtIsoFromYmd,
   computeRenewedDueDateYmd,
-  getEmpresaPlanNumericPrice,
-  getEmpresaPlanTitle,
+  getPlanCapabilities,
+  getTierNumericPrice,
   isEmpresaExpired,
-  isProPlan,
+  normalizeBillingCycle,
   normalizeEmpresaPlan,
+  normalizePlanTier,
+  PlanCapabilities,
+  resolveEmpresaBillingCycle,
+  resolveEmpresaPlanTier,
+  resolveEmpresaTrialInfo,
+  TIER_CATALOG,
+  tierToBaseEmpresaPlan,
+  TRIAL_DAYS_DURATION,
 } from '../utils/plans';
+import { isValidLogoDataUrl } from '../utils/logoProcessor';
 import { IS_DEMO_MODE_ENABLED } from '../utils/appConfig';
 import {
   auth,
@@ -230,6 +249,10 @@ export interface CreateEmpresaBySuperAdminPayload {
   cidade?: string;
   uf?: string;
   plano: EmpresaPlan;
+  planTier?: PlanTierId;
+  billingCycle?: BillingCycle;
+  isTrial?: boolean;
+  logoDataUrl?: string;
   statusInicial: 'ativo' | 'aguardando_aprovacao';
   dueDate?: string;
   cobrancaInicial: InitialBillingStatus;
@@ -253,6 +276,9 @@ export interface CreateWhatsAppLeadPayload {
   whatsapp: string;
   email: string;
   plano: EmpresaPlan;
+  planTier?: PlanTierId;
+  billingCycle?: BillingCycle;
+  wantsFreeTrial?: boolean;
 }
 
 interface RegisterAndWashPayload {
@@ -302,6 +328,15 @@ interface LavaFacilContextValue {
   superAdminCompany: SuperAdminCompanyProfile;
   activeEmpresa: EmpresaRecord | null;
   currentPlan: EmpresaPlan;
+  currentPlanTier: PlanTierId;
+  currentBillingCycle: BillingCycle;
+  planCapabilities: PlanCapabilities;
+  trialInfo: {
+    isTrial: boolean;
+    trialEndsAt?: string;
+    daysRemaining: number | null;
+  };
+  activeUsersCount: number;
   isPro: boolean;
   justRegisteredEmpresa: boolean;
   mustChangePassword: boolean;
@@ -361,7 +396,11 @@ interface LavaFacilContextValue {
   approveEmpresa: (empresaId: string) => Promise<void>;
   blockEmpresa: (empresaId: string) => Promise<void>;
   reactivateEmpresa: (empresaId: string) => Promise<void>;
-  updateEmpresaPlan: (empresaId: string, plano: EmpresaPlan) => Promise<void>;
+  updateEmpresaPlan: (
+    empresaId: string,
+    plano: EmpresaPlan | PlanTierId,
+    options?: { billingCycle?: BillingCycle }
+  ) => Promise<void>;
   updateEmpresaBilling: (
     empresaId: string,
     params: {
@@ -440,7 +479,9 @@ interface LavaFacilContextValue {
     orderId?: string;
     orderNotes?: string;
   }) => Promise<{ ok: boolean; error?: string; updatedPlate?: string }>;
-  registerAndStartWash: (payload: RegisterAndWashPayload) => WashOrder;
+  registerAndStartWash: (
+    payload: RegisterAndWashPayload
+  ) => Promise<{ ok: boolean; order?: WashOrder; error?: string }>;
   startWashForExistingVehicle: (params: {
     vehicleId: string;
     serviceType: ServiceType;
@@ -448,7 +489,7 @@ interface LavaFacilContextValue {
     staffId?: string;
     commissionPercent: number;
     notes?: string;
-  }) => WashOrder | null;
+  }) => Promise<{ ok: boolean; order?: WashOrder; error?: string }>;
   advanceOrderStatus: (orderId: string, nextStatus: WashStatus) => Promise<void>;
   assignOrderStaff: (
     orderId: string,
@@ -1476,10 +1517,27 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     () => normalizeEmpresaPlan(activeEmpresa?.plano),
     [activeEmpresa?.plano]
   );
-  const isPro = useMemo(
-    () => isProPlan(activeEmpresa?.plano),
-    [activeEmpresa?.plano]
+  const currentPlanTier: PlanTierId = useMemo(
+    () => resolveEmpresaPlanTier(activeEmpresa, state.shopSettings),
+    [activeEmpresa, state.shopSettings]
   );
+  const currentBillingCycle: BillingCycle = useMemo(
+    () => resolveEmpresaBillingCycle(activeEmpresa, state.shopSettings),
+    [activeEmpresa, state.shopSettings]
+  );
+  const planCapabilities = useMemo(
+    () => getPlanCapabilities(currentPlanTier, currentBillingCycle),
+    [currentPlanTier, currentBillingCycle]
+  );
+  const trialInfo = useMemo(
+    () => resolveEmpresaTrialInfo(activeEmpresa, state.shopSettings),
+    [activeEmpresa, state.shopSettings]
+  );
+  const activeUsersCount = useMemo(
+    () => 1 + state.staff.filter((s) => s.accessEnabled !== false).length,
+    [state.staff]
+  );
+  const isPro = planCapabilities.allowProFinanceiroEstoque;
   const currentEmpresaId =
     currentUser?.empresaId || state.empresaId || '';
 
@@ -2483,17 +2541,36 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       }
 
       const nowIso = new Date().toISOString();
-      const normalizedPlano = normalizeEmpresaPlan(payload.plano);
-      const planPrice = getEmpresaPlanNumericPrice(normalizedPlano);
+      const resolvedTier: PlanTierId =
+        payload.planTier ||
+        (normalizeEmpresaPlan(payload.plano) === 'gestao_total'
+          ? 'completo'
+          : 'basico');
+      const resolvedCycle: BillingCycle = normalizeBillingCycle(
+        payload.billingCycle
+      );
+      const isTrial = Boolean(payload.isTrial);
+      const normalizedPlano = tierToBaseEmpresaPlan(resolvedTier);
+      const planPrice = isTrial
+        ? 0
+        : getTierNumericPrice(resolvedTier, resolvedCycle);
+      const cycleDays = isTrial
+        ? TRIAL_DAYS_DURATION
+        : resolvedCycle === 'anual'
+        ? 365
+        : 30;
       const isAtiva = payload.statusInicial === 'ativo';
       const cobranca: InitialBillingStatus = isAtiva
-        ? payload.cobrancaInicial
+        ? isTrial
+          ? 'pendente'
+          : payload.cobrancaInicial
         : 'pendente';
 
       let resolvedDueDate = '';
       if (isAtiva && cobranca !== 'isento') {
         resolvedDueDate =
-          (payload.dueDate || '').trim() || computeRenewedDueDateYmd(null, 30);
+          (payload.dueDate || '').trim() ||
+          computeRenewedDueDateYmd(null, cycleDays);
       } else if (!isAtiva && (payload.dueDate || '').trim()) {
         resolvedDueDate = (payload.dueDate || '').trim();
       }
@@ -2503,8 +2580,18 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           ? computeDueAtIsoFromYmd(resolvedDueDate) ?? null
           : null;
 
+      const internalNotes = buildNotesWithPlanMetadata({
+        existingNotes: isTrial
+          ? `Período de teste grátis (${TRIAL_DAYS_DURATION} dias).`
+          : '',
+        tier: resolvedTier,
+        cycle: resolvedCycle,
+        isTrial,
+        trialEndsAt: isTrial ? resolvedDueDate : undefined,
+      });
+
       const historicoAssinatura: AssinaturaHistoricoItem[] =
-        isAtiva && cobranca === 'pago'
+        isAtiva && cobranca === 'pago' && !isTrial
           ? [
               {
                 id: `subpay_${Date.now()}`,
@@ -2512,23 +2599,31 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
                 valor: planPrice,
                 metodo: 'manual',
                 plano: normalizedPlano,
-                observacao: 'Pagamento inicial registrado no cadastro manual',
+                planTier: resolvedTier,
+                billingCycle: resolvedCycle,
+                observacao: `Pagamento inicial (${TIER_CATALOG[resolvedTier].title} · ${
+                  resolvedCycle === 'anual' ? 'Anual' : 'Mensal'
+                })`,
                 registradoPor: currentUser?.name || 'Super Administrador',
               },
             ]
           : [];
 
       const paymentHistory: EmpresaPaymentRecord[] =
-        isAtiva && cobranca === 'pago' && resolvedDueDate
+        isAtiva && cobranca === 'pago' && !isTrial && resolvedDueDate
           ? [
               {
                 id: `pay_${Date.now()}`,
                 paidAt: nowIso,
                 plan: normalizedPlano,
+                planTier: resolvedTier,
+                billingCycle: resolvedCycle,
                 amount: planPrice,
-                daysAdded: 30,
+                daysAdded: cycleDays,
                 newDueDate: resolvedDueDate,
-                note: 'Pagamento inicial registrado no cadastro manual',
+                note: `Pagamento inicial (${TIER_CATALOG[resolvedTier].title} · ${
+                  resolvedCycle === 'anual' ? 'Anual' : 'Mensal'
+                })`,
               },
             ]
           : [];
@@ -2550,6 +2645,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         approvedAt: isAtiva ? nowIso : undefined,
         dueDate: resolvedDueDate || undefined,
         dueAt: resolvedDueAt,
+        internalNotes,
         assinaturaStatusPagamento: cobranca,
         assinaturaMetodo: cobranca === 'pago' ? 'manual' : '',
         assinaturaGateway: 'manual',
@@ -2560,6 +2656,10 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         paymentHistory,
         historicoAssinatura,
       });
+
+      const cleanLogoDataUrl = isValidLogoDataUrl(payload.logoDataUrl)
+        ? payload.logoDataUrl!.trim()
+        : undefined;
 
       if (isFirebaseConfigured && auth) {
         try {
@@ -2582,6 +2682,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
               await createEmpresaBySuperAdminInFirestore({
                 empresa: novaEmpresa,
                 adminProfile: novoAdmin,
+                logoDataUrl: cleanLogoDataUrl,
               });
               return novaEmpresa;
             }
@@ -2618,7 +2719,9 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         mustChangePassword: payload.mustChangePassword,
         role: 'admin',
       };
-      const emptyTenantState = createEmptyTenantState(novaEmpresa, novoAdmin);
+      const emptyTenantState = createEmptyTenantState(novaEmpresa, novoAdmin, {
+        logoDataUrl: cleanLogoDataUrl,
+      });
       try {
         localStorage.setItem(
           `${STORAGE_KEY_PREFIX}${empresaId}`,
@@ -2739,12 +2842,31 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateEmpresaPlan = useCallback(
-    async (empresaId: string, plano: EmpresaPlan) => {
+    async (
+      empresaId: string,
+      planoOrTier: EmpresaPlan | PlanTierId,
+      options?: { billingCycle?: BillingCycle }
+    ) => {
       if (!isSuperAdmin || mustChangePassword) return;
       const target = empresas.find((e) => e.id === empresaId);
       if (!target) return;
-      const normalizedPlano = normalizeEmpresaPlan(plano);
-      if (normalizeEmpresaPlan(target.plano) === normalizedPlano) return;
+      const nextTier: PlanTierId =
+        planoOrTier === 'basico' ||
+        planoOrTier === 'intermediario' ||
+        planoOrTier === 'completo'
+          ? planoOrTier
+          : normalizeEmpresaPlan(planoOrTier) === 'gestao_total'
+          ? 'completo'
+          : 'basico';
+      const nextCycle = options?.billingCycle
+        ? normalizeBillingCycle(options.billingCycle)
+        : resolveEmpresaBillingCycle(target);
+      const nextBasePlan = tierToBaseEmpresaPlan(nextTier);
+      const currentTier = resolveEmpresaPlanTier(target);
+      const currentCycle = resolveEmpresaBillingCycle(target);
+      if (currentTier === nextTier && currentCycle === nextCycle) return;
+
+      const trialState = resolveEmpresaTrialInfo(target);
       const resolvedDueAt =
         target.assinaturaStatusPagamento === 'isento'
           ? null
@@ -2753,9 +2875,17 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
             ) ??
             target.dueAt ??
             null;
+      const nextNotes = buildNotesWithPlanMetadata({
+        existingNotes: target.internalNotes,
+        tier: nextTier,
+        cycle: nextCycle,
+        isTrial: trialState.isTrial,
+        trialEndsAt: trialState.trialEndsAt,
+      });
       const updated: EmpresaRecord = {
         ...target,
-        plano: normalizedPlano,
+        plano: nextBasePlan,
+        internalNotes: nextNotes,
         dueAt: resolvedDueAt,
       };
       setEmpresas((prev) =>
@@ -2763,7 +2893,9 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       );
       await updateEmpresaInFirestore(updated);
       showToast(
-        `Plano de ${target.nomeFantasia} alterado para ${getEmpresaPlanTitle(normalizedPlano)}!`
+        `Plano de ${target.nomeFantasia} alterado para ${TIER_CATALOG[nextTier].title} (${
+          nextCycle === 'anual' ? 'Anual' : 'Mensal'
+        })!`
       );
     },
     [isSuperAdmin, mustChangePassword, empresas, showToast]
@@ -2848,7 +2980,15 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
 
       const nowIso = new Date().toISOString();
       const normalizedPlano = normalizeEmpresaPlan(target.plano);
-      const amount = getEmpresaPlanNumericPrice(normalizedPlano);
+      const resolvedTier = resolveEmpresaPlanTier(target);
+      const resolvedCycle = resolveEmpresaBillingCycle(target);
+      const amount = getTierNumericPrice(resolvedTier, resolvedCycle);
+      const cleanedNotes = buildNotesWithPlanMetadata({
+        existingNotes: target.internalNotes,
+        tier: resolvedTier,
+        cycle: resolvedCycle,
+        isTrial: false,
+      });
       const resolvedMetodo: AssinaturaMetodo =
         options?.assinaturaMetodo ?? target.assinaturaMetodo ?? 'manual';
       const resolvedGateway: AssinaturaGateway =
@@ -2888,6 +3028,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         approvedAt: target.approvedAt || nowIso,
         dueDate: nextDueDate,
         dueAt: nextDueAt,
+        internalNotes: cleanedNotes,
         assinaturaStatusPagamento: 'pago',
         assinaturaMetodo: resolvedMetodo,
         assinaturaGateway: resolvedGateway,
@@ -3295,13 +3436,23 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         .toString(36)
         .slice(2, 7)}`;
 
+      const leadTier = payload.planTier
+        ? normalizePlanTier(payload.planTier)
+        : normalizeEmpresaPlan(payload.plano) === 'gestao_total'
+        ? 'completo'
+        : 'basico';
       const lead: WhatsAppLeadRecord = {
         id: leadId,
         nomeLavaJato,
         cnpj: rawCnpj ? rawCnpj : null,
         whatsapp,
         email,
-        plano: normalizeEmpresaPlan(payload.plano),
+        plano: tierToBaseEmpresaPlan(leadTier),
+        planTier: leadTier,
+        billingCycle: payload.billingCycle
+          ? normalizeBillingCycle(payload.billingCycle)
+          : 'mensal',
+        wantsFreeTrial: Boolean(payload.wantsFreeTrial),
         aceitouTermosPrivacidade: true,
         dataAceite: nowIso,
         origem: 'whatsapp_landing',
@@ -3873,6 +4024,12 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
   const updateShopSettings = useCallback(
     (settings: ShopSettings) => {
       if (!isAdmin || mustChangePassword) return;
+      const nextLogoDataUrl =
+        settings.logoDataUrl !== undefined
+          ? isValidLogoDataUrl(settings.logoDataUrl)
+            ? settings.logoDataUrl.trim()
+            : undefined
+          : state.shopSettings.logoDataUrl;
       const nextShop: ShopSettings = {
         name: settings.name.trim() || 'LavaFácil',
         cnpj: (settings.cnpj || '').trim(),
@@ -3885,6 +4042,14 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         neighborhood: (settings.neighborhood || '').trim(),
         city: (settings.city || '').trim(),
         state: (settings.state || '').trim().toUpperCase(),
+        logoDataUrl: nextLogoDataUrl,
+        planTier: settings.planTier ?? state.shopSettings.planTier,
+        billingCycle: settings.billingCycle ?? state.shopSettings.billingCycle,
+        isTrial:
+          settings.isTrial !== undefined
+            ? settings.isTrial
+            : state.shopSettings.isTrial,
+        trialEndsAt: settings.trialEndsAt ?? state.shopSettings.trialEndsAt,
       };
       setState((prev) => ({
         ...prev,
@@ -3898,7 +4063,15 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       );
       showToast('Dados salvos com sucesso!');
     },
-    [isAdmin, currentEmpresaId, state.serviceCatalog, state.paymentFees, showToast]
+    [
+      isAdmin,
+      mustChangePassword,
+      currentEmpresaId,
+      state.shopSettings,
+      state.serviceCatalog,
+      state.paymentFees,
+      showToast,
+    ]
   );
 
   const findByPlate = useCallback(
@@ -4175,20 +4348,83 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
   );
 
   const registerAndStartWash = useCallback(
-    (payload: RegisterAndWashPayload): WashOrder => {
-      const now = new Date().toISOString();
+    async (
+      payload: RegisterAndWashPayload
+    ): Promise<{ ok: boolean; order?: WashOrder; error?: string }> => {
+      if (
+        mustChangePassword ||
+        !roleCapabilities.canOpenOrders ||
+        !currentEmpresaId ||
+        currentEmpresaId === SEED_PLATFORM_EMPRESA_ID ||
+        isSuperAdmin
+      ) {
+        const msg = mustChangePassword
+          ? 'Finalize a troca obrigatória de senha antes de abrir atendimentos.'
+          : 'Sem permissão para cadastrar veículos ou abrir atendimentos.';
+        showToast(msg, 'warning');
+        return { ok: false, error: msg };
+      }
+
+      if (
+        isFirebaseConfigured &&
+        activeEmpresa &&
+        (!activeEmpresa.ativo ||
+          activeEmpresa.status !== 'ativo' ||
+          isEmpresaExpired(activeEmpresa))
+      ) {
+        const msg =
+          'A empresa não está ativa ou a assinatura está pendente. Não foi possível lançar a OS.';
+        showToast(msg, 'warning');
+        return { ok: false, error: msg };
+      }
+
       const plateClean = normalizePlate(payload.vehicle.plate);
-      const customerId = `cli-${Date.now()}`;
-      const vehicleId = `veh-${Date.now() + 1}`;
-      const orderId = `ord-${Date.now() + 2}`;
+      const customerName = payload.customer.name.trim().slice(0, 120);
+      const vehicleModel = payload.vehicle.model.trim().slice(0, 120);
+      if (!customerName) {
+        const msg = 'Informe o nome do cliente.';
+        showToast(msg, 'warning');
+        return { ok: false, error: msg };
+      }
+      if (plateClean.length < 7) {
+        const msg = 'Informe a placa completa com 7 letras e números.';
+        showToast(msg, 'warning');
+        return { ok: false, error: msg };
+      }
+      if (!vehicleModel) {
+        const msg = 'Informe o modelo do veículo.';
+        showToast(msg, 'warning');
+        return { ok: false, error: msg };
+      }
+
+      const now = new Date().toISOString();
+      const baseTs = Date.now();
+      const customerId = `cli-${baseTs}`;
+      const vehicleId = `veh-${baseTs + 1}`;
+      const orderId = `ord-${baseTs + 2}`;
+      const actorName =
+        (currentUser?.name || 'Equipe').trim().slice(0, 120) || 'Equipe';
+      const normalizedService = buildNormalizedOrderServiceAndNotes({
+        rawServiceType: payload.service.serviceType,
+        existingNotes: payload.service.notes,
+      });
+      const safePrice = Math.max(
+        0,
+        Math.round((Number(payload.service.price) || 0) * 100) / 100
+      );
+      const safeCommission = Math.min(
+        100,
+        Math.max(0, Number(payload.service.commissionPercent) || 0)
+      );
+      const safeStaffId = sanitizeFirestoreId(payload.service.staffId);
 
       const newCustomer: Customer = {
         id: customerId,
         empresaId: currentEmpresaId,
-        name: payload.customer.name.trim(),
-        phone: payload.customer.phone.trim(),
-        cpf: payload.customer.cpf.trim(),
-        email: payload.customer.email.trim(),
+        name: customerName,
+        phone: payload.customer.phone.trim().slice(0, 40),
+        cpf: (payload.customer.cpf.trim() || 'Não informado').slice(0, 32),
+        email: (payload.customer.email.trim() || 'Não informado').slice(0, 140),
         createdAt: now,
       };
 
@@ -4197,9 +4433,9 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         empresaId: currentEmpresaId,
         plate: plateClean,
         customerId,
-        model: payload.vehicle.model.trim(),
-        color: payload.vehicle.color.trim(),
-        fipeValue: payload.vehicle.fipeValue,
+        model: vehicleModel,
+        color: payload.vehicle.color.trim().slice(0, 60) || 'Não informada',
+        fipeValue: Math.max(0, Number(payload.vehicle.fipeValue) || 0),
         fipeCode: payload.vehicle.fipeCode,
         fipeReference: payload.vehicle.fipeReference || 'Dezembro / 2026',
       };
@@ -4210,36 +4446,20 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         plate: plateClean,
         vehicleId,
         customerId,
-        serviceType: payload.service.serviceType,
-        price: payload.service.price,
+        serviceType: normalizedService.serviceType,
+        price: safePrice,
         status: 'Aguardando',
-        staffId: payload.service.staffId || undefined,
-        commissionPercent: payload.service.commissionPercent,
+        staffId: safeStaffId,
+        commissionPercent: safeCommission,
         commissionPaid: false,
         version: 1,
         updatedAt: now,
-        updatedByName: currentUser?.name,
-        notes: payload.service.notes?.trim() || undefined,
+        updatedByName: actorName,
+        notes: normalizedService.notes,
         createdAt: now,
         statusChangedAt: now,
-        createdByName: currentUser?.name,
+        createdByName: actorName,
       };
-
-      if (
-        mustChangePassword ||
-        !roleCapabilities.canOpenOrders ||
-        !currentEmpresaId ||
-        currentEmpresaId === SEED_PLATFORM_EMPRESA_ID ||
-        isSuperAdmin
-      ) {
-        if (!mustChangePassword && !roleCapabilities.canOpenOrders) {
-          showToast(
-            'Sem permissão para cadastrar veículos ou abrir atendimentos.',
-            'warning'
-          );
-        }
-        return newOrder;
-      }
 
       setState((prev) => ({
         ...prev,
@@ -4247,17 +4467,32 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         vehicles: [newVehicle, ...prev.vehicles],
         orders: [newOrder, ...prev.orders],
       }));
-      void saveClienteVeiculoToFirestore(
-        newVehicle,
-        newCustomer,
-        currentEmpresaId
-      );
-      void saveAtendimentoToFirestore(newOrder, currentEmpresaId);
+
+      if (isFirebaseConfigured) {
+        try {
+          await saveClienteVeiculoToFirestore(
+            newVehicle,
+            newCustomer,
+            currentEmpresaId
+          );
+          await saveAtendimentoToFirestore(newOrder, currentEmpresaId);
+        } catch (err) {
+          setState((prev) => ({
+            ...prev,
+            customers: prev.customers.filter((c) => c.id !== newCustomer.id),
+            vehicles: prev.vehicles.filter((v) => v.id !== newVehicle.id),
+            orders: prev.orders.filter((o) => o.id !== newOrder.id),
+          }));
+          const msg = translateOrderWriteError(err);
+          showToast(msg, 'warning');
+          return { ok: false, error: msg };
+        }
+      }
 
       showToast(
-        `${formatPlateDisplay(plateClean)} cadastrado e na fila (${payload.service.serviceType})!`
+        `${formatPlateDisplay(plateClean)} cadastrado e na fila (${normalizedService.serviceType})!`
       );
-      return newOrder;
+      return { ok: true, order: newOrder };
     },
     [
       mustChangePassword,
@@ -4265,19 +4500,20 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       currentUser?.name,
       currentEmpresaId,
       isSuperAdmin,
+      activeEmpresa,
       showToast,
     ]
   );
 
   const startWashForExistingVehicle = useCallback(
-    (params: {
+    async (params: {
       vehicleId: string;
       serviceType: ServiceType;
       price: number;
       staffId?: string;
       commissionPercent: number;
       notes?: string;
-    }): WashOrder | null => {
+    }): Promise<{ ok: boolean; order?: WashOrder; error?: string }> => {
       if (
         mustChangePassword ||
         !roleCapabilities.canOpenOrders ||
@@ -4285,53 +4521,101 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         !currentEmpresaId ||
         currentEmpresaId === SEED_PLATFORM_EMPRESA_ID
       ) {
-        if (!mustChangePassword && !roleCapabilities.canOpenOrders) {
-          showToast(
-            'Sem permissão para iniciar atendimentos no pátio.',
-            'warning'
-          );
-        }
-        return null;
+        const msg = mustChangePassword
+          ? 'Finalize a troca obrigatória de senha antes de iniciar atendimentos.'
+          : 'Sem permissão para iniciar atendimentos no pátio.';
+        showToast(msg, 'warning');
+        return { ok: false, error: msg };
       }
+
+      if (
+        isFirebaseConfigured &&
+        activeEmpresa &&
+        (!activeEmpresa.ativo ||
+          activeEmpresa.status !== 'ativo' ||
+          isEmpresaExpired(activeEmpresa))
+      ) {
+        const msg =
+          'A empresa não está ativa ou a assinatura está pendente. Não foi possível lançar a OS.';
+        showToast(msg, 'warning');
+        return { ok: false, error: msg };
+      }
+
       const vehicle = state.vehicles.find(
         (v) =>
           v.id === params.vehicleId &&
           (!v.empresaId || v.empresaId === currentEmpresaId)
       );
-      if (!vehicle) return null;
+      if (!vehicle) {
+        const msg = 'Veículo não encontrado para iniciar atendimento.';
+        showToast(msg, 'warning');
+        return { ok: false, error: msg };
+      }
 
       const now = new Date().toISOString();
+      const actorName =
+        (currentUser?.name || 'Equipe').trim().slice(0, 120) || 'Equipe';
+      const normalizedService = buildNormalizedOrderServiceAndNotes({
+        rawServiceType: params.serviceType,
+        existingNotes: params.notes,
+      });
+      const safePrice = Math.max(
+        0,
+        Math.round((Number(params.price) || 0) * 100) / 100
+      );
+      const safeCommission = Math.min(
+        100,
+        Math.max(0, Number(params.commissionPercent) || 0)
+      );
+      const safeStaffId = sanitizeFirestoreId(params.staffId);
+      const plateClean =
+        normalizePlate(vehicle.plate) ||
+        vehicle.plate.trim().toUpperCase().slice(0, 16);
+
       const newOrder: WashOrder = {
         id: `ord-${Date.now()}`,
         empresaId: currentEmpresaId,
-        plate: vehicle.plate,
+        plate: plateClean,
         vehicleId: vehicle.id,
         customerId: vehicle.customerId,
-        serviceType: params.serviceType,
-        price: params.price,
+        serviceType: normalizedService.serviceType,
+        price: safePrice,
         status: 'Aguardando',
-        staffId: params.staffId || undefined,
-        commissionPercent: params.commissionPercent,
+        staffId: safeStaffId,
+        commissionPercent: safeCommission,
         commissionPaid: false,
         version: 1,
         updatedAt: now,
-        updatedByName: currentUser?.name,
-        notes: params.notes?.trim() || undefined,
+        updatedByName: actorName,
+        notes: normalizedService.notes,
         createdAt: now,
         statusChangedAt: now,
-        createdByName: currentUser?.name,
+        createdByName: actorName,
       };
 
       setState((prev) => ({
         ...prev,
         orders: [newOrder, ...prev.orders],
       }));
-      void saveAtendimentoToFirestore(newOrder, currentEmpresaId);
+
+      if (isFirebaseConfigured) {
+        try {
+          await saveAtendimentoToFirestore(newOrder, currentEmpresaId);
+        } catch (err) {
+          setState((prev) => ({
+            ...prev,
+            orders: prev.orders.filter((o) => o.id !== newOrder.id),
+          }));
+          const msg = translateOrderWriteError(err);
+          showToast(msg, 'warning');
+          return { ok: false, error: msg };
+        }
+      }
 
       showToast(
         `Novo serviço iniciado para ${formatPlateDisplay(vehicle.plate)}!`
       );
-      return newOrder;
+      return { ok: true, order: newOrder };
     },
     [
       mustChangePassword,
@@ -4339,6 +4623,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       isSuperAdmin,
       currentUser?.name,
       currentEmpresaId,
+      activeEmpresa,
       state.vehicles,
       showToast,
     ]
@@ -4573,19 +4858,23 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           validAdditions.reduce((sum, item) => sum + item.price, 0) * 100
         ) / 100;
       const addedNames = validAdditions.map((a) => a.name);
-      const mergeServiceLabel = (currentType: string) =>
-        [currentType.trim(), ...addedNames]
-          .filter(Boolean)
-          .join(' + ')
-          .slice(0, 200);
+      const mergeServiceFields = (currentType: string, currentNotes?: string) =>
+        buildNormalizedOrderServiceAndNotes({
+          rawServiceType: [currentType.trim(), ...addedNames]
+            .filter(Boolean)
+            .join(' + '),
+          existingNotes: currentNotes,
+        });
 
       const now = new Date().toISOString();
       const expectedVersion = target.version ?? 1;
       const actorName = (currentUser?.name || 'Equipe').trim().slice(0, 120) || 'Equipe';
+      const optimisticMerged = mergeServiceFields(target.serviceType, target.notes);
 
       const optimisticOrder: WashOrder = {
         ...target,
-        serviceType: mergeServiceLabel(target.serviceType),
+        serviceType: optimisticMerged.serviceType,
+        notes: optimisticMerged.notes,
         price: Math.round((target.price + addedSum) * 100) / 100,
         updatedAt: now,
         updatedByName: actorName,
@@ -4606,12 +4895,16 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
             empresaId: currentEmpresaId,
             expectedVersion,
             requireNonTerminal: true,
-            updater: (cur) => ({
-              ...cur,
-              serviceType: mergeServiceLabel(cur.serviceType),
-              price: Math.round((cur.price + addedSum) * 100) / 100,
-              updatedByName: actorName,
-            }),
+            updater: (cur) => {
+              const merged = mergeServiceFields(cur.serviceType, cur.notes);
+              return {
+                ...cur,
+                serviceType: merged.serviceType,
+                notes: merged.notes,
+                price: Math.round((cur.price + addedSum) * 100) / 100,
+                updatedByName: actorName,
+              };
+            },
           });
           if (!res.ok) {
             setState((prev) => ({
@@ -4631,7 +4924,9 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
             ...prev,
             orders: prev.orders.map((o) => (o.id === orderId ? target : o)),
           }));
-          throw err;
+          const msg = translateOrderWriteError(err);
+          showToast(msg, 'warning');
+          return { ok: false, error: msg };
         }
       }
 
@@ -5247,7 +5542,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     }) => {
       if (mustChangePassword || !isAdmin) return;
       if (!isPro) {
-        showToast('Recurso exclusivo do plano Gestão Total Pro.', 'warning');
+        showToast('Recurso exclusivo do Plano Completo.', 'warning');
         return;
       }
       const trx: Transaction = {
@@ -5279,7 +5574,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     ) => {
       if (mustChangePassword || !isAdmin) return;
       if (!isPro) {
-        showToast('Recurso exclusivo do plano Gestão Total Pro.', 'warning');
+        showToast('Recurso exclusivo do Plano Completo.', 'warning');
         return;
       }
       const item = state.inventory.find((i) => i.id === itemId);
@@ -5355,7 +5650,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     }) => {
       if (mustChangePassword || !isAdmin) return;
       if (!isPro) {
-        showToast('Recurso exclusivo do plano Gestão Total Pro.', 'warning');
+        showToast('Recurso exclusivo do Plano Completo.', 'warning');
         return;
       }
       const now = new Date().toISOString();
@@ -5437,6 +5732,38 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'Este usuário de acesso já está em uso.' };
       }
 
+      const resolvedPerfil = params.perfil || 'funcionario';
+      const isTargetRecep =
+        resolvedPerfil === 'recepcionista' ||
+        isRecepcionistaCargo(params.role);
+      const isTargetCaixa =
+        resolvedPerfil === 'caixa' || params.role === 'Atendimento / Caixa';
+
+      if (isTargetRecep && !planCapabilities.allowRecepcionista) {
+        return {
+          ok: false,
+          error:
+            'O perfil Recepcionista é exclusivo do plano Completo. Faça upgrade para liberar.',
+        };
+      }
+      if (isTargetCaixa && !planCapabilities.allowCaixa) {
+        return {
+          ok: false,
+          error:
+            'O perfil Frente de Caixa está disponível a partir do plano Intermediário. Faça upgrade para liberar.',
+        };
+      }
+      if (
+        params.accessEnabled !== false &&
+        planCapabilities.maxActiveUsers !== null &&
+        activeUsersCount >= planCapabilities.maxActiveUsers
+      ) {
+        return {
+          ok: false,
+          error: `Limite de ${planCapabilities.maxActiveUsers} usuários ativos atingido no plano ${TIER_CATALOG[currentPlanTier].title}. Faça upgrade para adicionar mais colaboradores.`,
+        };
+      }
+
       const authEmail = usernameToFirebaseEmail(cleanUser);
       let newUid = `stf-${Date.now()}`;
 
@@ -5451,7 +5778,6 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const resolvedPerfil = params.perfil || 'funcionario';
       const localPasswordHash = isFirebaseConfigured
         ? ''
         : await hashPasswordSecure(params.password);
@@ -5490,6 +5816,9 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       currentEmpresaId,
       state.adminProfile.username,
       state.staff,
+      planCapabilities,
+      activeUsersCount,
+      currentPlanTier,
       showToast,
     ]
   );
@@ -5539,6 +5868,39 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
 
       const existingMember = state.staff.find((s) => s.id === params.id);
       if (existingMember) {
+        const nextPerfil = params.perfil || existingMember.perfil || 'funcionario';
+        const wasRecep = isRecepcionistaStaffMember(existingMember);
+        const willBeRecep =
+          nextPerfil === 'recepcionista' || isRecepcionistaCargo(params.role);
+        if (willBeRecep && !wasRecep && !planCapabilities.allowRecepcionista) {
+          return {
+            ok: false,
+            error:
+              'O perfil Recepcionista é exclusivo do plano Completo. Faça upgrade para liberar.',
+          };
+        }
+        const wasCaixa = isFrenteDeCaixaStaffMember(existingMember);
+        const willBeCaixa =
+          nextPerfil === 'caixa' || params.role === 'Atendimento / Caixa';
+        if (willBeCaixa && !wasCaixa && !planCapabilities.allowCaixa) {
+          return {
+            ok: false,
+            error:
+              'O perfil Frente de Caixa está disponível a partir do plano Intermediário. Faça upgrade para liberar.',
+          };
+        }
+        if (
+          !existingMember.accessEnabled &&
+          params.accessEnabled &&
+          planCapabilities.maxActiveUsers !== null &&
+          activeUsersCount >= planCapabilities.maxActiveUsers
+        ) {
+          return {
+            ok: false,
+            error: `Limite de ${planCapabilities.maxActiveUsers} usuários ativos atingido no plano ${TIER_CATALOG[currentPlanTier].title}. Faça upgrade para reativar este acesso.`,
+          };
+        }
+
         const updatedPasswordHash =
           !isFirebaseConfigured && params.newPassword
             ? await hashPasswordSecure(params.newPassword)
@@ -5548,7 +5910,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           empresaId: currentEmpresaId,
           name: params.name.trim(),
           role: params.role,
-          perfil: params.perfil || existingMember.perfil || 'funcionario',
+          perfil: nextPerfil,
           phone: params.phone.trim(),
           email: params.email.trim() || existingMember.email,
           username: cleanUser,
@@ -5579,6 +5941,9 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       currentEmpresaId,
       state.adminProfile.username,
       state.staff,
+      planCapabilities,
+      activeUsersCount,
+      currentPlanTier,
       showToast,
     ]
   );
@@ -5628,10 +5993,22 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       if (mustChangePassword || !isAdmin) return;
       const target = state.staff.find((s) => s.id === staffId);
       if (target) {
+        const nextAccess = !target.accessEnabled;
+        if (
+          nextAccess &&
+          planCapabilities.maxActiveUsers !== null &&
+          activeUsersCount >= planCapabilities.maxActiveUsers
+        ) {
+          showToast(
+            `Limite de ${planCapabilities.maxActiveUsers} usuários ativos atingido no plano ${TIER_CATALOG[currentPlanTier].title}. Faça upgrade para liberar mais acessos.`,
+            'warning'
+          );
+          return;
+        }
         const updated: StaffMember = {
           ...target,
           empresaId: currentEmpresaId,
-          accessEnabled: !target.accessEnabled,
+          accessEnabled: nextAccess,
         };
         setState((prev) => ({
           ...prev,
@@ -5644,7 +6021,16 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       }
       showToast('Acesso ao sistema atualizado.', 'info');
     },
-    [mustChangePassword, isAdmin, currentEmpresaId, state.staff, showToast]
+    [
+      mustChangePassword,
+      isAdmin,
+      currentEmpresaId,
+      state.staff,
+      planCapabilities,
+      activeUsersCount,
+      currentPlanTier,
+      showToast,
+    ]
   );
 
   const resetStaffPassword = useCallback(
@@ -5817,7 +6203,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
     (fees: PaymentFeesConfig) => {
       if (mustChangePassword || !isAdmin) return;
       if (!isPro) {
-        showToast('Recurso exclusivo do plano Gestão Total Pro.', 'warning');
+        showToast('Recurso exclusivo do Plano Completo.', 'warning');
         return;
       }
       setState((prev) => ({
@@ -5946,6 +6332,11 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         superAdminCompany,
         activeEmpresa,
         currentPlan,
+        currentPlanTier,
+        currentBillingCycle,
+        planCapabilities,
+        trialInfo,
+        activeUsersCount,
         isPro,
         justRegisteredEmpresa,
         mustChangePassword,

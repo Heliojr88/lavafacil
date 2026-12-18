@@ -53,6 +53,8 @@ export function ExistingVehicleSheet({
   const [staffId, setStaffId] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [showCustomForm, setShowCustomForm] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   const activeServices = state.serviceCatalog.filter((s) => s.active);
   const selectableServices =
@@ -91,6 +93,8 @@ export function ExistingVehicleSheet({
       setStaffId(preferredStaff);
       setNotes('');
       setShowCustomForm(false);
+      setIsSubmitting(false);
+      setSubmitError('');
     }
   }, [plateQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -116,7 +120,8 @@ export function ExistingVehicleSheet({
     fallbackSvc?.defaultPrice ??
     50;
 
-  const handleQuickOneClickStart = () => {
+  const handleQuickOneClickStart = async () => {
+    if (isSubmitting) return;
     const prevStaff = state.staff.find((s) => s.id === latestOrder?.staffId);
     const canReusePrev =
       Boolean(prevStaff) &&
@@ -131,34 +136,60 @@ export function ExistingVehicleSheet({
       state.staff.find((s) => s.id === chosenStaffId)?.defaultCommissionPercent ??
       0;
 
-    startWashForExistingVehicle({
-      vehicleId: vehicle.id,
-      serviceType: quickServiceName,
-      price: quickServicePrice,
-      staffId: chosenStaffId,
-      commissionPercent: comm,
-    });
-    onClose();
+    setSubmitError('');
+    setIsSubmitting(true);
+    try {
+      const res = await startWashForExistingVehicle({
+        vehicleId: vehicle.id,
+        serviceType: quickServiceName,
+        price: quickServicePrice,
+        staffId: chosenStaffId,
+        commissionPercent: comm,
+      });
+      if (!res.ok) {
+        setSubmitError(
+          res.error || 'Não foi possível iniciar o serviço na nuvem.'
+        );
+        return;
+      }
+      onClose();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleCustomStart = (e: React.FormEvent) => {
+  const handleCustomStart = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (selectedServices.length === 0) {
+      setSubmitError('Selecione pelo menos um serviço.');
       showToast('Selecione pelo menos um serviço.', 'warning');
       return;
     }
     const selectedMember = state.staff.find((s) => s.id === staffId);
     const comm = selectedMember?.defaultCommissionPercent ?? 0;
 
-    startWashForExistingVehicle({
-      vehicleId: vehicle.id,
-      serviceType: selectedServices.map((s) => s.name).join(' + '),
-      price: Math.max(0, Number(price.replace(',', '.')) || 0),
-      staffId: staffId || undefined,
-      commissionPercent: comm,
-      notes,
-    });
-    onClose();
+    setSubmitError('');
+    setIsSubmitting(true);
+    try {
+      const res = await startWashForExistingVehicle({
+        vehicleId: vehicle.id,
+        serviceType: selectedServices.map((s) => s.name).join(' + '),
+        price: Math.max(0, Number(price.replace(',', '.')) || 0),
+        staffId: staffId || undefined,
+        commissionPercent: comm,
+        notes,
+      });
+      if (!res.ok) {
+        setSubmitError(
+          res.error || 'Não foi possível iniciar o serviço na nuvem.'
+        );
+        return;
+      }
+      onClose();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleToggleService = (serviceId: string) => {
@@ -257,22 +288,39 @@ export function ExistingVehicleSheet({
           </div>
         ) : !showCustomForm ? (
           <div className="space-y-2.5">
+            {submitError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300"
+              >
+                {submitError}
+              </p>
+            )}
+
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={handleQuickOneClickStart}
-              className="btn-electric flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl px-4 text-base"
+              className="btn-electric flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl px-4 text-base disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Play className="h-5 w-5" />
               <span>
-                Iniciar {quickServiceName} (
-                {formatCurrencyBRL(quickServicePrice)})
+                {isSubmitting
+                  ? 'Salvando...'
+                  : `Iniciar ${quickServiceName} (${formatCurrencyBRL(
+                      quickServicePrice
+                    )})`}
               </span>
             </button>
 
             <button
               type="button"
-              onClick={() => setShowCustomForm(true)}
-              className="flex min-h-[46px] w-full items-center justify-center rounded-xl border border-border bg-background/60 px-4 text-sm font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-surface"
+              disabled={isSubmitting}
+              onClick={() => {
+                setSubmitError('');
+                setShowCustomForm(true);
+              }}
+              className="flex min-h-[46px] w-full items-center justify-center rounded-xl border border-border bg-background/60 px-4 text-sm font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-surface disabled:opacity-60"
             >
               Escolher outro serviço, valor ou lavador
             </button>
@@ -361,35 +409,56 @@ export function ExistingVehicleSheet({
                       </option>
                     );
                   })}
-                  <option value={state.adminProfile.id}>
-                    {state.adminProfile.name} (Administrador)
-                  </option>
+                  {state.adminProfile.id &&
+                    !orderedStaff.some((m) => m.id === state.adminProfile.id) && (
+                      <option value={state.adminProfile.id}>
+                        {state.adminProfile.name} (Administrador)
+                      </option>
+                    )}
                 </select>
               </div>
             </div>
 
             <input
               type="text"
+              maxLength={400}
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => {
+                setNotes(e.target.value);
+                setSubmitError('');
+              }}
               placeholder="Observação opcional..."
               className="luxury-input w-full min-h-[44px] rounded-xl px-3.5 text-sm"
             />
 
+            {submitError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300"
+              >
+                {submitError}
+              </p>
+            )}
+
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setShowCustomForm(false)}
-                className="min-h-[48px] rounded-xl border border-border bg-background/60 px-4 text-sm font-semibold text-foreground hover:bg-surface"
+                disabled={isSubmitting}
+                onClick={() => {
+                  setSubmitError('');
+                  setShowCustomForm(false);
+                }}
+                className="min-h-[48px] rounded-xl border border-border bg-background/60 px-4 text-sm font-semibold text-foreground hover:bg-surface disabled:opacity-60"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="btn-electric flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm"
+                disabled={isSubmitting}
+                className="btn-electric flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Check className="h-4 w-4" />
-                <span>Iniciar Serviço</span>
+                <span>{isSubmitting ? 'Salvando...' : 'Iniciar Serviço'}</span>
               </button>
             </div>
           </form>

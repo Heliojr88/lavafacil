@@ -1,5 +1,10 @@
 import { auth } from '../lib/firebase';
-import { AssinaturaMetodo, EmpresaPlan } from '../types/lavafacil';
+import {
+  AssinaturaMetodo,
+  BillingCycle,
+  EmpresaPlan,
+  PlanTierId,
+} from '../types/lavafacil';
 
 export interface MercadoPagoStatusResponse {
   configured: boolean;
@@ -13,6 +18,8 @@ export interface CreateMercadoPagoCheckoutResponse {
   sandboxInitPoint: string;
   sandbox: boolean;
   planId: EmpresaPlan;
+  planTier?: PlanTierId;
+  billingCycle?: BillingCycle;
   planTitle: string;
   amount: number;
 }
@@ -25,6 +32,8 @@ export interface VerifyMercadoPagoPaymentResponse {
   statusDetail?: string;
   empresaId?: string;
   planId?: EmpresaPlan;
+  planTier?: PlanTierId;
+  billingCycle?: BillingCycle;
   newDueDate?: string;
   method?: AssinaturaMetodo;
   amount?: number;
@@ -59,6 +68,8 @@ export async function fetchMercadoPagoStatus(): Promise<MercadoPagoStatusRespons
 export async function createMercadoPagoCheckout(params: {
   empresaId: string;
   planId: EmpresaPlan;
+  planTier?: PlanTierId;
+  billingCycle?: BillingCycle;
 }): Promise<CreateMercadoPagoCheckoutResponse> {
   const token = await getBearerToken();
   const res = await fetch('/api/mercadopago/create-preference', {
@@ -70,6 +81,8 @@ export async function createMercadoPagoCheckout(params: {
     body: JSON.stringify({
       empresaId: params.empresaId,
       planId: params.planId,
+      ...(params.planTier ? { planTier: params.planTier } : {}),
+      ...(params.billingCycle ? { billingCycle: params.billingCycle } : {}),
     }),
   });
 

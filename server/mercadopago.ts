@@ -4,6 +4,8 @@ import { Timestamp } from 'firebase-admin/firestore';
 import { getFirebaseAdminServices } from './firebaseAdmin.ts';
 
 export type ServerPlanId = 'patio_organizado' | 'gestao_total';
+export type ServerPlanTier = 'basico' | 'intermediario' | 'completo';
+export type ServerBillingCycle = 'mensal' | 'anual';
 export type ServerMetodoId = 'pix' | 'cartao_credito' | 'boleto' | 'manual';
 
 export interface ServerPlanInfo {
@@ -14,20 +16,52 @@ export interface ServerPlanInfo {
   priceLabel: string;
 }
 
+export interface ServerTierInfo {
+  tier: ServerPlanTier;
+  basePlan: ServerPlanId;
+  shortTitle: string;
+  monthlyPrice: number;
+  annualPrice: number;
+}
+
+export const SERVER_TIER_CATALOG: Record<ServerPlanTier, ServerTierInfo> = {
+  basico: {
+    tier: 'basico',
+    basePlan: 'patio_organizado',
+    shortTitle: 'Básico',
+    monthlyPrice: 59.9,
+    annualPrice: 599,
+  },
+  intermediario: {
+    tier: 'intermediario',
+    basePlan: 'patio_organizado',
+    shortTitle: 'Intermediário',
+    monthlyPrice: 89.9,
+    annualPrice: 899,
+  },
+  completo: {
+    tier: 'completo',
+    basePlan: 'gestao_total',
+    shortTitle: 'Completo',
+    monthlyPrice: 129.9,
+    annualPrice: 1299,
+  },
+};
+
 export const SERVER_PLAN_CATALOG: Record<ServerPlanId, ServerPlanInfo> = {
   patio_organizado: {
     id: 'patio_organizado',
-    shortTitle: 'Pátio Organizado',
-    checkoutTitle: 'LavaFácil — Plano Pátio Organizado (30 dias)',
-    unitPrice: 49.9,
-    priceLabel: 'R$ 49,90/mês',
+    shortTitle: 'Básico / Intermediário',
+    checkoutTitle: 'LavaFácil — Plano Básico (30 dias)',
+    unitPrice: 59.9,
+    priceLabel: 'A partir de R$ 59,90/mês',
   },
   gestao_total: {
     id: 'gestao_total',
-    shortTitle: 'Gestão Total Pro',
-    checkoutTitle: 'LavaFácil — Plano Gestão Total Pro (30 dias)',
-    unitPrice: 79.9,
-    priceLabel: 'R$ 79,90/mês',
+    shortTitle: 'Completo',
+    checkoutTitle: 'LavaFácil — Plano Completo (30 dias)',
+    unitPrice: 129.9,
+    priceLabel: 'R$ 129,90/mês',
   },
 };
 
@@ -41,6 +75,62 @@ export function parseStrictPlanId(raw: unknown): ServerPlanId | null {
     return raw;
   }
   return null;
+}
+
+export function parseStrictPlanTier(raw: unknown): ServerPlanTier | null {
+  if (raw === 'basico' || raw === 'intermediario' || raw === 'completo') {
+    return raw;
+  }
+  if (raw === 'patio_organizado') return 'basico';
+  if (raw === 'gestao_total') return 'completo';
+  return null;
+}
+
+export function parseStrictBillingCycle(raw: unknown): ServerBillingCycle {
+  return raw === 'anual' ? 'anual' : 'mensal';
+}
+
+export function tierToBasePlanId(tier: ServerPlanTier): ServerPlanId {
+  return tier === 'completo' ? 'gestao_total' : 'patio_organizado';
+}
+
+function resolveTierPricing(tier: ServerPlanTier, cycle: ServerBillingCycle) {
+  const meta = SERVER_TIER_CATALOG[tier];
+  const isAnual = cycle === 'anual';
+  const daysAdded = isAnual ? 365 : 30;
+  const unitPrice = isAnual ? meta.annualPrice : meta.monthlyPrice;
+  const cycleLabel = isAnual ? 'Anual' : 'Mensal';
+  const checkoutTitle = `LavaFácil — Plano ${meta.shortTitle} ${cycleLabel} (${daysAdded} dias)`;
+  return {
+    meta,
+    tier,
+    cycle,
+    basePlan: meta.basePlan,
+    daysAdded,
+    unitPrice,
+    cycleLabel,
+    checkoutTitle,
+  };
+}
+
+const PLAN_NOTES_TAG_RE = /\[Plano:\s*([^\]|]+)(?:\s*\|\s*Ciclo:\s*([^\]]+))?\]/i;
+const TRIAL_NOTES_TAG_RE = /\[Trial:\s*(\d{4}-\d{2}-\d{2})\]/i;
+
+function buildCleanInternalNotesWithPlan(
+  existingNotes: unknown,
+  tier: ServerPlanTier,
+  cycle: ServerBillingCycle
+): string {
+  const raw = typeof existingNotes === 'string' ? existingNotes : '';
+  const cleaned = raw
+    .replace(PLAN_NOTES_TAG_RE, '')
+    .replace(TRIAL_NOTES_TAG_RE, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  const tierTitle = SERVER_TIER_CATALOG[tier].shortTitle;
+  const cycleLabel = cycle === 'anual' ? 'Anual' : 'Mensal';
+  const tag = `[Plano: ${tierTitle} | Ciclo: ${cycleLabel}]`;
+  return (cleaned ? `${cleaned} ${tag}` : tag).slice(0, 490);
 }
 
 export function isValidTenantId(raw: unknown): raw is string {
@@ -157,20 +247,38 @@ function mapMpPaymentMethod(
 function parseExternalReference(ref?: string | null): {
   empresaId: string | null;
   planId: ServerPlanId | null;
+  planTier: ServerPlanTier | null;
+  billingCycle: ServerBillingCycle;
 } {
   if (!ref || typeof ref !== 'string') {
-    return { empresaId: null, planId: null };
+    return {
+      empresaId: null,
+      planId: null,
+      planTier: null,
+      billingCycle: 'mensal',
+    };
   }
   if (ref.startsWith('lf:')) {
     const parts = ref.split(':');
     const emp = parts[1] || '';
-    const pl = parts[2] || '';
+    const third = parts[2] || '';
+    const fourth = parts[3] || '';
+    const tier = parseStrictPlanTier(third);
+    const planId = parseStrictPlanId(third) || (tier ? tierToBasePlanId(tier) : null);
+    const billingCycle = parseStrictBillingCycle(fourth);
     return {
       empresaId: isValidTenantId(emp) ? emp : null,
-      planId: parseStrictPlanId(pl),
+      planId,
+      planTier: tier,
+      billingCycle,
     };
   }
-  return { empresaId: null, planId: null };
+  return {
+    empresaId: null,
+    planId: null,
+    planTier: null,
+    billingCycle: 'mensal',
+  };
 }
 
 export function verifyMercadoPagoWebhookSignature(params: {
@@ -224,6 +332,8 @@ export interface CreatePreferenceInput {
   empresaEmail?: string;
   nomeDono?: string;
   planId: ServerPlanId;
+  planTier?: ServerPlanTier;
+  billingCycle?: ServerBillingCycle;
   initiatedByUid: string;
   appBaseUrl: string;
 }
@@ -235,6 +345,8 @@ export interface CreatePreferenceResult {
   sandboxInitPoint: string;
   sandbox: boolean;
   planId: ServerPlanId;
+  planTier: ServerPlanTier;
+  billingCycle: ServerBillingCycle;
   planTitle: string;
   amount: number;
 }
@@ -249,7 +361,12 @@ export async function createMercadoPagoPreference(
     );
   }
 
-  const plan = SERVER_PLAN_CATALOG[input.planId];
+  const resolvedTier: ServerPlanTier =
+    input.planTier ||
+    (input.planId === 'gestao_total' ? 'completo' : 'basico');
+  const resolvedCycle: ServerBillingCycle = input.billingCycle || 'mensal';
+  const pricing = resolveTierPricing(resolvedTier, resolvedCycle);
+
   const baseUrl = input.appBaseUrl.replace(/\/+$/, '');
   const isHttps = baseUrl.startsWith('https://');
   const webhookUrl =
@@ -257,7 +374,9 @@ export async function createMercadoPagoPreference(
 
   const backQuery = `empresaId=${encodeURIComponent(
     input.empresaId
-  )}&plan=${encodeURIComponent(plan.id)}`;
+  )}&plan=${encodeURIComponent(pricing.basePlan)}&tier=${encodeURIComponent(
+    pricing.tier
+  )}&cycle=${encodeURIComponent(pricing.cycle)}`;
 
   const payerEmail =
     input.empresaEmail && input.empresaEmail.includes('@')
@@ -267,16 +386,16 @@ export async function createMercadoPagoPreference(
   const payload: Record<string, unknown> = {
     items: [
       {
-        id: plan.id,
-        title: plan.checkoutTitle,
-        description: `Assinatura mensal LavaFácil (${plan.shortTitle}) para ${input.empresaNome}`.slice(
+        id: `${pricing.tier}_${pricing.cycle}`,
+        title: pricing.checkoutTitle,
+        description: `Assinatura ${pricing.cycleLabel.toLowerCase()} LavaFácil (${pricing.meta.shortTitle}) para ${input.empresaNome}`.slice(
           0,
           250
         ),
         category_id: 'services',
         quantity: 1,
         currency_id: 'BRL',
-        unit_price: plan.unitPrice,
+        unit_price: pricing.unitPrice,
       },
     ],
     payer: {
@@ -286,10 +405,12 @@ export async function createMercadoPagoPreference(
       ),
       ...(payerEmail ? { email: payerEmail } : {}),
     },
-    external_reference: `lf:${input.empresaId}:${plan.id}`,
+    external_reference: `lf:${input.empresaId}:${pricing.tier}:${pricing.cycle}`,
     metadata: {
       empresa_id: input.empresaId,
-      plan: plan.id,
+      plan: pricing.basePlan,
+      plan_tier: pricing.tier,
+      billing_cycle: pricing.cycle,
       initiated_by_uid: input.initiatedByUid,
       operator_cnpj: OPERATOR_CNPJ,
     },
@@ -346,9 +467,11 @@ export async function createMercadoPagoPreference(
     initPoint,
     sandboxInitPoint,
     sandbox: cfg.isSandbox,
-    planId: plan.id,
-    planTitle: plan.shortTitle,
-    amount: plan.unitPrice,
+    planId: pricing.basePlan,
+    planTier: pricing.tier,
+    billingCycle: pricing.cycle,
+    planTitle: `${pricing.meta.shortTitle} (${pricing.cycleLabel})`,
+    amount: pricing.unitPrice,
   };
 }
 
@@ -366,6 +489,8 @@ interface MercadoPagoPaymentApiResponse {
   metadata?: {
     empresa_id?: string;
     plan?: string;
+    plan_tier?: string;
+    billing_cycle?: string;
   };
 }
 
@@ -377,6 +502,8 @@ export interface ProcessPaymentResult {
   statusDetail?: string;
   empresaId?: string;
   planId?: ServerPlanId;
+  planTier?: ServerPlanTier;
+  billingCycle?: ServerBillingCycle;
   newDueDate?: string;
   method?: ServerMetodoId;
   amount?: number;
@@ -435,12 +562,25 @@ export async function processMercadoPagoPaymentById(
   const fromRef = parseExternalReference(payment.external_reference);
   const metaEmp = payment.metadata?.empresa_id;
   const metaPlan = payment.metadata?.plan;
+  const metaTier = payment.metadata?.plan_tier;
+  const metaCycle = payment.metadata?.billing_cycle;
 
   const empresaId = isValidTenantId(metaEmp)
     ? metaEmp
     : fromRef.empresaId;
-  const planId =
-    parseStrictPlanId(metaPlan) || fromRef.planId || 'patio_organizado';
+  const planTier: ServerPlanTier =
+    parseStrictPlanTier(metaTier) ||
+    fromRef.planTier ||
+    parseStrictPlanTier(metaPlan) ||
+    'basico';
+  const billingCycle: ServerBillingCycle =
+    metaCycle !== undefined
+      ? parseStrictBillingCycle(metaCycle)
+      : fromRef.billingCycle;
+  const planId: ServerPlanId =
+    parseStrictPlanId(metaPlan) ||
+    fromRef.planId ||
+    tierToBasePlanId(planTier);
 
   if (!empresaId) {
     return {
@@ -469,6 +609,8 @@ export async function processMercadoPagoPaymentById(
       statusDetail: payment.status_detail,
       empresaId,
       planId,
+      planTier,
+      billingCycle,
       message:
         mpStatus === 'pending' || mpStatus === 'in_process'
           ? 'Pagamento ainda aguardando compensação no Mercado Pago.'
@@ -476,12 +618,12 @@ export async function processMercadoPagoPaymentById(
     };
   }
 
-  const expectedAmount = SERVER_PLAN_CATALOG[planId].unitPrice;
+  const pricing = resolveTierPricing(planTier, billingCycle);
   const paidAmount = Number(payment.transaction_amount || 0);
   if (
     payment.currency_id !== 'BRL' ||
     !Number.isFinite(paidAmount) ||
-    paidAmount + 0.01 < expectedAmount
+    paidAmount + 0.01 < pricing.unitPrice
   ) {
     return {
       ok: false,
@@ -489,6 +631,8 @@ export async function processMercadoPagoPaymentById(
       status: 'amount_mismatch',
       empresaId,
       planId,
+      planTier,
+      billingCycle,
       amount: paidAmount,
       message: 'Valor ou moeda do pagamento não corresponde ao plano selecionado.',
     };
@@ -499,16 +643,17 @@ export async function processMercadoPagoPaymentById(
     payment.payment_method_id
   );
   const paidAtIso = payment.date_approved || new Date().toISOString();
-  const planMeta = SERVER_PLAN_CATALOG[planId];
 
   const { db } = getFirebaseAdminServices();
   const paymentDocRef = db.collection('pagamentos_mp').doc(`mp_${paymentId}`);
   const empresaDocRef = db.collection('empresas').doc(empresaId);
+  const configDocRef = db.collection('empresa_config').doc(empresaId);
 
   const txResult = await db.runTransaction(async (tx) => {
-    const [paymentSnap, empresaSnap] = await Promise.all([
+    const [paymentSnap, empresaSnap, configSnap] = await Promise.all([
       tx.get(paymentDocRef),
       tx.get(empresaDocRef),
+      tx.get(configDocRef),
     ]);
 
     if (paymentSnap.exists && paymentSnap.data()?.processed === true) {
@@ -532,7 +677,10 @@ export async function processMercadoPagoPaymentById(
     const currentDueYmd = String(
       empresaData.assinaturaProximoVencimento || empresaData.dueDate || ''
     );
-    const newDueDate = computeRenewedDueDateYmdServer(currentDueYmd, 30);
+    const newDueDate = computeRenewedDueDateYmdServer(
+      currentDueYmd,
+      pricing.daysAdded
+    );
     const newDueAt = computeDueAtTimestampFromYmd(newDueDate);
     const nowIso = new Date().toISOString();
 
@@ -554,11 +702,11 @@ export async function processMercadoPagoPaymentById(
           {
             id: entryId,
             paidAt: paidAtIso,
-            plan: planId,
+            plan: pricing.basePlan,
             amount: paidAmount,
-            daysAdded: 30,
+            daysAdded: pricing.daysAdded,
             newDueDate,
-            note: `Mercado Pago (${mappedMethod.toUpperCase()}) #${paymentId}`,
+            note: `Mercado Pago (${mappedMethod.toUpperCase()}) · ${pricing.meta.shortTitle} ${pricing.cycleLabel} #${paymentId}`,
           },
           ...prevPaymentHistory,
         ].slice(0, 50);
@@ -572,15 +720,21 @@ export async function processMercadoPagoPaymentById(
             valor: paidAmount,
             metodo: mappedMethod,
             idExterno: paymentId,
-            plano: planId,
-            observacao: `Checkout Pro ${planMeta.shortTitle} (#${paymentId})`,
+            plano: pricing.basePlan,
+            observacao: `Checkout Pro ${pricing.meta.shortTitle} ${pricing.cycleLabel} (#${paymentId})`,
             registradoPor: 'Mercado Pago Webhook',
           },
           ...prevAssinaturaHist,
         ].slice(0, 50);
 
+    const nextInternalNotes = buildCleanInternalNotesWithPlan(
+      empresaData.internalNotes,
+      pricing.tier,
+      pricing.cycle
+    );
+
     tx.update(empresaDocRef, {
-      plano: planId,
+      plano: pricing.basePlan,
       status: 'ativo',
       ativo: true,
       approvedAt: empresaData.approvedAt || nowIso,
@@ -592,15 +746,41 @@ export async function processMercadoPagoPaymentById(
       assinaturaGateway: 'mercadopago',
       assinaturaIdExterno: paymentId,
       assinaturaUltimoPagamentoEm: paidAtIso,
+      internalNotes: nextInternalNotes,
       paymentHistory: nextPaymentHistory,
       historicoAssinatura: nextAssinaturaHist,
     });
+
+    const existingConfigData = configSnap.exists ? configSnap.data() || {} : {};
+    const existingShopSettings =
+      existingConfigData.shopSettings &&
+      typeof existingConfigData.shopSettings === 'object'
+        ? (existingConfigData.shopSettings as Record<string, unknown>)
+        : {};
+
+    tx.set(
+      configDocRef,
+      {
+        empresaId,
+        updatedAt: nowIso,
+        shopSettings: {
+          ...existingShopSettings,
+          planTier: pricing.tier,
+          billingCycle: pricing.cycle,
+          isTrial: false,
+          trialEndsAt: '',
+        },
+      },
+      { merge: true }
+    );
 
     tx.set(paymentDocRef, {
       id: `mp_${paymentId}`,
       mpPaymentId: paymentId,
       empresaId,
-      plan: planId,
+      plan: pricing.basePlan,
+      planTier: pricing.tier,
+      billingCycle: pricing.cycle,
       amount: paidAmount,
       status: mpStatus,
       method: mappedMethod,
@@ -623,6 +803,8 @@ export async function processMercadoPagoPaymentById(
       status: 'empresa_not_found',
       empresaId,
       planId,
+      planTier,
+      billingCycle,
       message: 'Empresa não encontrada no banco de dados.',
     };
   }
@@ -634,12 +816,14 @@ export async function processMercadoPagoPaymentById(
     status: 'approved',
     empresaId,
     planId,
+    planTier,
+    billingCycle,
     newDueDate: txResult.newDueDate,
     method: mappedMethod,
     amount: paidAmount,
     message: txResult.alreadyProcessed
       ? 'Pagamento já confirmado anteriormente.'
-      : `Pagamento aprovado! Plano ${planMeta.shortTitle} liberado até ${txResult.newDueDate}.`,
+      : `Pagamento aprovado! Plano ${pricing.meta.shortTitle} (${pricing.cycleLabel}) liberado até ${txResult.newDueDate}.`,
   };
 }
 
@@ -660,30 +844,37 @@ export async function verifyEmpresaMercadoPagoPayment(params: {
   }
 
   const refs = [
+    `lf:${params.empresaId}:completo:anual`,
+    `lf:${params.empresaId}:completo:mensal`,
+    `lf:${params.empresaId}:intermediario:anual`,
+    `lf:${params.empresaId}:intermediario:mensal`,
+    `lf:${params.empresaId}:basico:anual`,
+    `lf:${params.empresaId}:basico:mensal`,
     `lf:${params.empresaId}:gestao_total`,
     `lf:${params.empresaId}:patio_organizado`,
   ];
 
-  const candidates: MercadoPagoPaymentApiResponse[] = [];
-  for (const ref of refs) {
-    const searchUrl = `${MP_API_BASE}/v1/payments/search?sort=date_created&criteria=desc&limit=5&external_reference=${encodeURIComponent(
-      ref
-    )}`;
-    const res = await fetch(searchUrl, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${cfg.accessToken}`,
-        'Content-Type': 'application/json',
-      },
-    });
-    if (!res.ok) continue;
-    const body = (await res.json().catch(() => ({}))) as {
-      results?: MercadoPagoPaymentApiResponse[];
-    };
-    if (Array.isArray(body.results)) {
-      candidates.push(...body.results);
-    }
-  }
+  const searchResponses = await Promise.all(
+    refs.map(async (ref) => {
+      const searchUrl = `${MP_API_BASE}/v1/payments/search?sort=date_created&criteria=desc&limit=5&external_reference=${encodeURIComponent(
+        ref
+      )}`;
+      const res = await fetch(searchUrl, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${cfg.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+      });
+      if (!res.ok) return [];
+      const body = (await res.json().catch(() => ({}))) as {
+        results?: MercadoPagoPaymentApiResponse[];
+      };
+      return Array.isArray(body.results) ? body.results : [];
+    })
+  );
+
+  const candidates = searchResponses.flat();
 
   if (candidates.length === 0) {
     return {

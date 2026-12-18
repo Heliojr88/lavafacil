@@ -6,9 +6,12 @@ import {
   Clock,
   CreditCard,
   Droplets,
+  FileDown,
   Lock,
   MessageCircle,
+  Printer,
   QrCode,
+  Receipt,
   RotateCcw,
   Search,
   Sparkles,
@@ -25,10 +28,15 @@ import {
 } from '../data/fipeCatalog';
 import { WashOrder, WashStatus } from '../types/lavafacil';
 import {
+  buildCompanyHeaderDetails,
+  generateCaixaTurnoPdf,
+} from '../utils/reportPdfGenerator';
+import {
   buildCustomerReadyWhatsAppMessage,
   buildWhatsAppSendUrl,
 } from '../utils/roles';
 import { BottomSheet } from './BottomSheet';
+import { CompanyLogo } from './CompanyLogo';
 import { CompleteWashSheet } from './CompleteWashSheet';
 
 type CaixaFilter = 'Pronto' | 'EmAtendimento' | 'ConcluidoHoje';
@@ -108,6 +116,7 @@ export function CaixaView() {
   const [closeShiftSheet, setCloseShiftSheet] = useState(false);
   const [countedCashInput, setCountedCashInput] = useState('');
   const [closingNotes, setClosingNotes] = useState('');
+  const [shiftReceiptOpen, setShiftReceiptOpen] = useState(false);
 
   useEffect(() => {
     if (!shiftStorageKey) {
@@ -281,6 +290,50 @@ export function CaixaView() {
     };
   }, [shiftState, state.transactions, todayTotals]);
 
+  const companyHeaderDetails = useMemo(
+    () => buildCompanyHeaderDetails(state.shopSettings),
+    [state.shopSettings]
+  );
+
+  const activeReceiptSummary = useMemo(() => {
+    if (shiftState.status === 'aberto') {
+      return {
+        isClosed: false,
+        operatorName:
+          shiftState.operatorName || currentUser?.name || 'Operador de Caixa',
+        openedAt: shiftState.openedAt,
+        closedAt: undefined as string | undefined,
+        openingFloat: shiftState.openingFloat,
+        pixTotal: activeShiftTotals.pix,
+        cardTotal: activeShiftTotals.cartao,
+        cashTotal: activeShiftTotals.dinheiro,
+        refundsTotal: activeShiftTotals.estornos,
+        expectedDrawerCash: activeShiftTotals.expectedDrawerCash,
+        countedCash: undefined as number | undefined,
+        difference: undefined as number | undefined,
+        notes: undefined as string | undefined,
+      };
+    }
+    if (shiftState.lastClosure) {
+      return {
+        isClosed: true,
+        operatorName: shiftState.lastClosure.operatorName,
+        openedAt: shiftState.lastClosure.openedAt,
+        closedAt: shiftState.lastClosure.closedAt,
+        openingFloat: shiftState.lastClosure.openingFloat,
+        pixTotal: shiftState.lastClosure.pixTotal,
+        cardTotal: shiftState.lastClosure.cardTotal,
+        cashTotal: shiftState.lastClosure.cashTotal,
+        refundsTotal: shiftState.lastClosure.refundsTotal,
+        expectedDrawerCash: shiftState.lastClosure.expectedDrawerCash,
+        countedCash: shiftState.lastClosure.countedCash,
+        difference: shiftState.lastClosure.difference,
+        notes: shiftState.lastClosure.notes,
+      };
+    }
+    return null;
+  }, [shiftState, activeShiftTotals, currentUser?.name]);
+
   const baseList =
     filter === 'Pronto'
       ? readyOrders
@@ -413,17 +466,270 @@ export function CaixaView() {
     }
   };
 
+  const handleDownloadShiftPdf = () => {
+    if (!activeReceiptSummary) return;
+    try {
+      generateCaixaTurnoPdf({
+        shopSettings: state.shopSettings,
+        ...activeReceiptSummary,
+      });
+      showToast(
+        activeReceiptSummary.isClosed
+          ? 'PDF do fechamento de turno gerado com sucesso!'
+          : 'PDF do resumo do turno gerado com sucesso!'
+      );
+    } catch (error) {
+      console.error('Erro ao gerar PDF do turno:', error);
+      showToast('Não foi possível gerar o PDF neste navegador.', 'warning');
+    }
+  };
+
+  const companyDisplayName = state.shopSettings.name?.trim() || 'LavaFácil';
+
+  const renderShiftReceiptDocument = () => {
+    if (!activeReceiptSummary) return null;
+    const grossReceived =
+      activeReceiptSummary.pixTotal +
+      activeReceiptSummary.cardTotal +
+      activeReceiptSummary.cashTotal;
+    const netReceived = Math.max(
+      0,
+      grossReceived - activeReceiptSummary.refundsTotal
+    );
+
+    return (
+      <article className="print-report-sheet space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-sm">
+        <header className="border-b-2 border-slate-900 pb-3.5">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+            <div className="flex items-start gap-3">
+              <CompanyLogo
+                logoDataUrl={state.shopSettings.logoDataUrl}
+                companyName={companyDisplayName}
+                size="lg"
+                variant="document"
+              />
+              <div className="space-y-0.5">
+                <h3 className="font-display text-lg font-extrabold tracking-tight text-slate-950">
+                  {companyDisplayName}
+                </h3>
+                {state.shopSettings.cnpj?.trim() && (
+                  <p className="font-mono-num text-xs font-semibold text-slate-700">
+                    CNPJ: {state.shopSettings.cnpj.trim()}
+                  </p>
+                )}
+                {companyHeaderDetails.companyAddressLines.map((line, i) => (
+                  <p key={i} className="text-[11px] text-slate-600">
+                    {line}
+                  </p>
+                ))}
+                {companyHeaderDetails.companyContactLine && (
+                  <p className="text-[11px] font-medium text-slate-700">
+                    {companyHeaderDetails.companyContactLine}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left sm:text-right">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-sky-800">
+                {activeReceiptSummary.isClosed
+                  ? 'Comprovante de Fechamento'
+                  : 'Resumo Parcial do Turno'}
+              </p>
+              <p className="mt-0.5 text-xs font-bold text-slate-900">
+                Operador: {activeReceiptSummary.operatorName}
+              </p>
+              <p className="font-mono-num mt-0.5 text-[11px] text-slate-500">
+                Emitido em {new Date().toLocaleDateString('pt-BR')} às{' '}
+                {new Date().toLocaleTimeString('pt-BR', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </p>
+            </div>
+          </div>
+        </header>
+
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2">
+          <div>
+            <span className="text-slate-500">Situação: </span>
+            <strong className="text-slate-900">
+              {activeReceiptSummary.isClosed
+                ? 'Turno Encerrado'
+                : 'Caixa Aberto (Em Andamento)'}
+            </strong>
+          </div>
+          <div>
+            <span className="text-slate-500">Abertura: </span>
+            <strong className="font-mono-num text-slate-900">
+              {activeReceiptSummary.openedAt
+                ? new Date(activeReceiptSummary.openedAt).toLocaleString('pt-BR', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : '-'}
+            </strong>
+          </div>
+          {activeReceiptSummary.closedAt && (
+            <div className="sm:col-span-2">
+              <span className="text-slate-500">Fechamento: </span>
+              <strong className="font-mono-num text-slate-900">
+                {new Date(activeReceiptSummary.closedAt).toLocaleString('pt-BR', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </strong>
+            </div>
+          )}
+        </div>
+
+        <div className="overflow-hidden rounded-xl border border-slate-200">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-100 text-slate-700">
+              <tr>
+                <th className="px-3 py-2 text-left font-bold">
+                  Movimentação do Turno
+                </th>
+                <th className="px-3 py-2 text-right font-bold">Valor</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              <tr>
+                <td className="px-3 py-2 text-slate-700">
+                  Fundo inicial de troco
+                </td>
+                <td className="font-mono-num px-3 py-2 text-right font-semibold text-slate-900">
+                  {formatCurrencyBRL(activeReceiptSummary.openingFloat)}
+                </td>
+              </tr>
+              <tr>
+                <td className="px-3 py-2 text-slate-700">Entradas em Pix</td>
+                <td className="font-mono-num px-3 py-2 text-right font-semibold text-slate-900">
+                  {formatCurrencyBRL(activeReceiptSummary.pixTotal)}
+                </td>
+              </tr>
+              <tr>
+                <td className="px-3 py-2 text-slate-700">
+                  Entradas em Cartão
+                </td>
+                <td className="font-mono-num px-3 py-2 text-right font-semibold text-slate-900">
+                  {formatCurrencyBRL(activeReceiptSummary.cardTotal)}
+                </td>
+              </tr>
+              <tr>
+                <td className="px-3 py-2 text-slate-700">
+                  Entradas em Dinheiro
+                </td>
+                <td className="font-mono-num px-3 py-2 text-right font-semibold text-slate-900">
+                  {formatCurrencyBRL(activeReceiptSummary.cashTotal)}
+                </td>
+              </tr>
+              {activeReceiptSummary.refundsTotal > 0 && (
+                <tr>
+                  <td className="px-3 py-2 text-rose-700">
+                    Estornos no turno
+                  </td>
+                  <td className="font-mono-num px-3 py-2 text-right font-semibold text-rose-700">
+                    - {formatCurrencyBRL(activeReceiptSummary.refundsTotal)}
+                  </td>
+                </tr>
+              )}
+              <tr className="bg-slate-50 font-bold">
+                <td className="px-3 py-2 text-slate-900">
+                  Total líquido recebido
+                </td>
+                <td className="font-mono-num px-3 py-2 text-right text-slate-950">
+                  {formatCurrencyBRL(netReceived)}
+                </td>
+              </tr>
+              <tr className="bg-emerald-50/80 font-bold text-emerald-900">
+                <td className="px-3 py-2">Dinheiro esperado na gaveta</td>
+                <td className="font-mono-num px-3 py-2 text-right">
+                  {formatCurrencyBRL(activeReceiptSummary.expectedDrawerCash)}
+                </td>
+              </tr>
+              {activeReceiptSummary.isClosed &&
+                typeof activeReceiptSummary.countedCash === 'number' && (
+                  <>
+                    <tr className="font-bold">
+                      <td className="px-3 py-2 text-slate-900">
+                        Dinheiro contado na gaveta
+                      </td>
+                      <td className="font-mono-num px-3 py-2 text-right text-slate-950">
+                        {formatCurrencyBRL(activeReceiptSummary.countedCash)}
+                      </td>
+                    </tr>
+                    <tr className="font-bold">
+                      <td className="px-3 py-2 text-slate-700">
+                        Diferença de conferência
+                      </td>
+                      <td
+                        className={`font-mono-num px-3 py-2 text-right ${
+                          (activeReceiptSummary.difference ?? 0) === 0
+                            ? 'text-emerald-700'
+                            : (activeReceiptSummary.difference ?? 0) > 0
+                              ? 'text-sky-700'
+                              : 'text-rose-700'
+                        }`}
+                      >
+                        {(activeReceiptSummary.difference ?? 0) === 0
+                          ? 'Caixa batido (R$ 0,00)'
+                          : (activeReceiptSummary.difference ?? 0) > 0
+                            ? `Sobra (+${formatCurrencyBRL(activeReceiptSummary.difference ?? 0)})`
+                            : `Falta (${formatCurrencyBRL(activeReceiptSummary.difference ?? 0)})`}
+                      </td>
+                    </tr>
+                  </>
+                )}
+            </tbody>
+          </table>
+        </div>
+
+        {activeReceiptSummary.notes && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+            <strong className="text-slate-900">Observações: </strong>
+            {activeReceiptSummary.notes}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-6 pt-6 text-center text-[11px] text-slate-600">
+          <div className="border-t border-slate-400 pt-1.5">
+            Operador: {activeReceiptSummary.operatorName}
+          </div>
+          <div className="border-t border-slate-400 pt-1.5">
+            Conferência / Responsável
+          </div>
+        </div>
+      </article>
+    );
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="print-shell-reset">
+      <div className={shiftReceiptOpen ? 'no-print space-y-5' : 'space-y-5'}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-xl font-extrabold text-foreground sm:text-2xl">
-            Frente de Caixa · {state.shopSettings.name}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Confira veículos prontos, controle seu turno de gaveta, receba pagamentos e avise o cliente da retirada.
-          </p>
+        <div className="flex items-center gap-3">
+          <CompanyLogo
+            logoDataUrl={state.shopSettings.logoDataUrl}
+            companyName={companyDisplayName}
+            size="md"
+            variant="header"
+          />
+          <div>
+            <h1 className="font-display text-xl font-extrabold text-foreground sm:text-2xl">
+              Frente de Caixa · {companyDisplayName}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Confira veículos prontos, controle seu turno de gaveta, receba pagamentos e avise o cliente da retirada.
+            </p>
+          </div>
         </div>
 
         <span
@@ -435,7 +741,9 @@ export function CaixaView() {
         >
           <CreditCard className="h-3.5 w-3.5" />
           <span>
-            {isPro ? 'Plano Pro · Taxas Ativas' : 'Plano Pátio Organizado'}
+            {isPro
+              ? 'Plano Completo · Taxas Ativas'
+              : 'Plano Intermediário · Frente de Caixa'}
           </span>
         </span>
       </div>
@@ -498,28 +806,45 @@ export function CaixaView() {
             </div>
           </div>
 
-          {shiftState.status === 'aberto' ? (
-            <button
-              type="button"
-              onClick={handleOpenCloseShift}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/12 px-4 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-500/20 dark:text-rose-300"
-            >
-              <Lock className="h-4 w-4" />
-              <span>Fechar Turno</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setOpeningFloatInput('100');
-                setOpenShiftSheet(true);
-              }}
-              className="btn-luxury-primary inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 text-xs"
-            >
-              <Unlock className="h-4 w-4" />
-              <span>Abrir Turno do Caixa</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {activeReceiptSummary && (
+              <button
+                type="button"
+                onClick={() => setShiftReceiptOpen(true)}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-border bg-background/70 px-3.5 text-xs font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-surface"
+              >
+                <Receipt className="h-4 w-4 text-primary" />
+                <span>
+                  {activeReceiptSummary.isClosed
+                    ? 'Recibo do Fechamento'
+                    : 'Resumo do Turno'}
+                </span>
+              </button>
+            )}
+
+            {shiftState.status === 'aberto' ? (
+              <button
+                type="button"
+                onClick={handleOpenCloseShift}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/12 px-4 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-500/20 dark:text-rose-300"
+              >
+                <Lock className="h-4 w-4" />
+                <span>Fechar Turno</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpeningFloatInput('100');
+                  setOpenShiftSheet(true);
+                }}
+                className="btn-luxury-primary inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 text-xs"
+              >
+                <Unlock className="h-4 w-4" />
+                <span>Abrir Turno do Caixa</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {shiftState.status === 'aberto' ? (
@@ -1066,6 +1391,56 @@ export function CaixaView() {
         order={orderToComplete}
         onClose={() => setOrderToComplete(null)}
       />
+      </div>
+
+      {/* Modal de Resumo / Recibo do Turno do Caixa */}
+      <BottomSheet
+        open={shiftReceiptOpen && Boolean(activeReceiptSummary)}
+        onClose={() => setShiftReceiptOpen(false)}
+        title={
+          activeReceiptSummary?.isClosed
+            ? 'Recibo do Fechamento de Turno'
+            : 'Resumo Parcial do Turno'
+        }
+        subtitle="Documento institucional com logo e dados da empresa para conferência, impressão ou PDF"
+        maxWidthClass="sm:max-w-2xl"
+        hideOnPrint
+      >
+        <div className="space-y-4">
+          {renderShiftReceiptDocument()}
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setShiftReceiptOpen(false)}
+              className="flex min-h-[44px] items-center justify-center rounded-xl border border-border bg-background/60 px-4 text-xs font-bold text-foreground"
+            >
+              Fechar
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-border bg-surface px-4 text-xs font-bold text-foreground transition-colors hover:border-primary/40"
+            >
+              <Printer className="h-4 w-4 text-primary" />
+              <span>Imprimir</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadShiftPdf}
+              className="btn-luxury-primary inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-4 text-xs"
+            >
+              <FileDown className="h-4 w-4" />
+              <span>Baixar PDF</span>
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
+
+      {/* Versão dedicada para impressão A4 limpa quando o recibo estiver aberto */}
+      {shiftReceiptOpen && activeReceiptSummary && (
+        <div className="hidden print:block">{renderShiftReceiptDocument()}</div>
+      )}
     </div>
   );
 }

@@ -34,9 +34,16 @@ import {
   buildSupportWhatsAppUrl,
 } from '../data/legalInfo';
 import { useLavaFacil } from '../context/LavaFacilContext';
-import { EmpresaPlan } from '../types/lavafacil';
+import { BillingCycle, PlanTierId } from '../types/lavafacil';
+import {
+  getTierPriceLabel,
+  TIER_CATALOG,
+  TIER_LIST,
+  tierToBaseEmpresaPlan,
+} from '../utils/plans';
 import { APP_ROUTES } from '../utils/routes';
 import { BottomSheet } from './BottomSheet';
+import { PlansShowcase } from './PlansShowcase';
 
 interface LandingPageProps {
   onGoToLogin: () => void;
@@ -251,8 +258,12 @@ const FAQ_ITEMS = [
     a: 'Sim. O LavaFácil SaaS opera com isolamento completo por empresa em banco em nuvem e regras rígidas de segurança. Placas, clientes, atendimentos, estoque, equipe e financeiro são exclusivos da sua loja e nunca se misturam com outras contas.',
   },
   {
-    q: 'Posso trocar de plano (Pátio Organizado para Gestão Total Pro) depois?',
-    a: 'Sim! Você pode começar no plano Pátio Organizado (R$ 49,90/mês) e evoluir para o Gestão Total Pro (R$ 79,90/mês) a qualquer momento sem perder nenhum histórico de placas, clientes ou atendimentos já lançados.',
+    q: 'Como funciona o teste grátis de 7 dias e o desconto do plano anual?',
+    a: 'Você pode iniciar com 7 dias grátis para testar o LavaFácil na prática antes de confirmar a assinatura. No plano Anual, você paga o equivalente a 10 meses e usa 12 meses (2 meses grátis) com acesso contínuo em nuvem.',
+  },
+  {
+    q: 'Posso trocar entre os planos Básico, Intermediário e Completo depois?',
+    a: 'Sim! Você pode começar no plano Básico (R$ 59,90/mês) ou Intermediário (R$ 89,90/mês) e migrar para o Completo (R$ 129,90/mês) a qualquer momento, liberando novos perfis e módulos sem perder nenhum histórico de placas ou clientes.',
   },
   {
     q: 'Posso usar ao mesmo tempo no celular dos lavadores, tablet do caixa e computador?',
@@ -273,8 +284,9 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
 
   // Modal de solicitação comercial via WhatsApp na Landing Page
   const [signupModalOpen, setSignupModalOpen] = useState(false);
-  const [selectedPlan, setSelectedPlan] =
-    useState<EmpresaPlan>('patio_organizado');
+  const [selectedTier, setSelectedTier] = useState<PlanTierId>('intermediario');
+  const [selectedCycle, setSelectedCycle] = useState<BillingCycle>('mensal');
+  const [wantsFreeTrial, setWantsFreeTrial] = useState(true);
   const [leadShopName, setLeadShopName] = useState('');
   const [leadCnpj, setLeadCnpj] = useState('');
   const [leadWhatsapp, setLeadWhatsapp] = useState('');
@@ -327,9 +339,12 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
     }
   };
 
-  const openSignupModal = (plan?: EmpresaPlan) => {
-    if (plan) {
-      setSelectedPlan(plan);
+  const openSignupModal = (tier?: PlanTierId, cycle?: BillingCycle) => {
+    if (tier) {
+      setSelectedTier(tier);
+    }
+    if (cycle) {
+      setSelectedCycle(cycle);
     }
     leadSendingRef.current = false;
     setLeadError('');
@@ -342,14 +357,18 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
     const cleanCnpj = leadCnpj.trim();
     const cleanWhatsapp = leadWhatsapp.trim();
     const cleanEmail = leadEmail.trim();
-    const planLabel =
-      selectedPlan === 'gestao_total'
-        ? 'Gestão Total Pro (R$ 79,90/mês)'
-        : 'Pátio Organizado (R$ 49,90/mês)';
+    const tierMeta = TIER_CATALOG[selectedTier];
+    const cycleLabel =
+      selectedCycle === 'anual' ? 'Anual (2 meses grátis)' : 'Mensal';
+    const priceLabel = getTierPriceLabel(selectedTier, selectedCycle);
+    const trialLine = wantsFreeTrial
+      ? '\n\u{1F381} *Teste grátis:* Sim, quero iniciar com 7 dias grátis'
+      : '';
     const cnpjLine = cleanCnpj ? `\n\u{2022} *CNPJ:* ${cleanCnpj}` : '';
     const message =
-      `Olá! Gostaria de contratar o *LavaFácil* para o meu lava-jato.\n\n` +
-      `\u{2022} *Plano escolhido:* ${planLabel}\n` +
+      `Olá! Gostaria de ativar o *LavaFácil* para o meu lava-jato.\n\n` +
+      `\u{2022} *Plano escolhido:* ${tierMeta.title} · ${cycleLabel} (${priceLabel})` +
+      `${trialLine}\n` +
       `\u{2022} *Nome do lava-jato:* ${cleanShop}` +
       `${cnpjLine}\n` +
       `\u{2022} *WhatsApp de contato:* ${cleanWhatsapp}\n` +
@@ -357,7 +376,15 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
       `\u{2705} Confirmo o aceite dos *Termos de Uso* e da *Política de Privacidade (LGPD)*.`;
 
     return buildCommercialWhatsAppUrl(message);
-  }, [leadShopName, leadCnpj, leadWhatsapp, leadEmail, selectedPlan]);
+  }, [
+    leadShopName,
+    leadCnpj,
+    leadWhatsapp,
+    leadEmail,
+    selectedTier,
+    selectedCycle,
+    wantsFreeTrial,
+  ]);
 
   const validateLeadRequest = (): string | null => {
     const cleanShop = leadShopName.trim();
@@ -381,10 +408,10 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
 
   const finalizeLeadWhatsAppSend = () => {
     const cleanShop = leadShopName.trim();
-    const planTitle =
-      selectedPlan === 'gestao_total'
-        ? 'Gestão Total Pro'
-        : 'Pátio Organizado';
+    const tierMeta = TIER_CATALOG[selectedTier];
+    const planTitle = `${tierMeta.title} (${
+      selectedCycle === 'anual' ? 'Anual' : 'Mensal'
+    })`;
 
     leadSendingRef.current = false;
     setSignupModalOpen(false);
@@ -417,7 +444,9 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
     const cleanCnpj = leadCnpj.trim();
     const cleanWhatsapp = leadWhatsapp.trim();
     const cleanEmail = leadEmail.trim();
-    const planToRegister = selectedPlan;
+    const tierToRegister = selectedTier;
+    const cycleToRegister = selectedCycle;
+    const trialToRegister = wantsFreeTrial;
 
     // Registra o lead automaticamente sem bloquear a abertura imediata do WhatsApp
     void createWhatsAppLead({
@@ -425,7 +454,10 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
       cnpj: cleanCnpj ? cleanCnpj : null,
       whatsapp: cleanWhatsapp,
       email: cleanEmail,
-      plano: planToRegister,
+      plano: tierToBaseEmpresaPlan(tierToRegister),
+      planTier: tierToRegister,
+      billingCycle: cycleToRegister,
+      wantsFreeTrial: trialToRegister,
     }).catch(() => {});
 
     window.setTimeout(() => {
@@ -584,10 +616,10 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
               <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <button
                   type="button"
-                  onClick={() => openSignupModal()}
+                  onClick={() => openSignupModal('intermediario', selectedCycle)}
                   className="btn-luxury-primary inline-flex min-h-[52px] items-center justify-center gap-2 rounded-xl px-6 text-sm whitespace-nowrap sm:text-base"
                 >
-                  <span>Criar Conta e Testar Agora</span>
+                  <span>Testar 7 Dias Grátis Agora</span>
                   <ArrowRight className="h-4.5 w-4.5" />
                 </button>
 
@@ -1364,135 +1396,32 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
           </div>
         </section>
 
-        {/* 7. PLANOS E PREÇOS (COM DESTAQUE DOURADO PRO) */}
+        {/* 7. PLANOS E PREÇOS (3 TIERS + ANUAL + COMPARATIVO) */}
         <section
           id="planos"
           className="border-t border-border bg-surface/30 py-16 sm:py-20"
         >
-          <div className="mx-auto w-full max-w-[1120px] px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto w-full max-w-[1220px] px-4 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-2xl text-center">
               <p className="text-xs font-bold uppercase tracking-wider text-accent">
-                Planos Transparentes
+                Planos Transparentes · 7 Dias Grátis
               </p>
               <h2 className="font-display mt-2 text-2xl font-extrabold tracking-tight text-foreground sm:text-4xl text-balance">
                 Escolha o plano ideal para o momento do seu lava-jato
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                Sem fidelidade. Comece hoje e evolua de plano quando quiser.
+                Comece com 7 dias grátis, pague mensalmente ou ganhe 2 meses grátis no plano anual.
               </p>
             </div>
 
-            <div className="mt-10 grid grid-cols-1 items-stretch gap-6 md:grid-cols-2">
-              {/* Plano Pátio Organizado */}
-              <article className="luxury-card flex flex-col justify-between rounded-2xl p-6 sm:p-8">
-                <div>
-                  <span className="text-xs font-bold uppercase tracking-wider text-primary">
-                    Essencial para Operação
-                  </span>
-                  <h3 className="font-display mt-2 text-2xl font-extrabold text-foreground">
-                    Plano Pátio Organizado
-                  </h3>
-                  <p className="mt-1.5 text-sm text-muted-foreground">
-                    Ideal para organizar o pátio, caixa e equipe.
-                  </p>
-
-                  <div className="mt-5 flex items-baseline gap-1.5 border-b border-border pb-5">
-                    <span className="font-kpi text-4xl font-extrabold text-foreground">
-                      R$ 49,90
-                    </span>
-                    <span className="text-sm font-medium text-muted-foreground">
-                      /mês
-                    </span>
-                  </div>
-
-                  <ul className="mt-5 space-y-3 text-sm">
-                    {[
-                      'Acesso em nuvem (PC, tablet e celular)',
-                      'Cadastro ilimitado de placas e múltiplos serviços',
-                      'Alertas com cronômetro ao vivo e recados para lavadores',
-                      'Comissões automáticas da equipe',
-                      'Perfil Frente de Caixa com senha de desconto do dono',
-                      'Financeiro simples de entradas do dia e mês',
-                    ].map((feat) => (
-                      <li
-                        key={feat}
-                        className="flex items-start gap-2.5 text-foreground/90"
-                      >
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => openSignupModal('patio_organizado')}
-                  className="btn-electric mt-8 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl px-5 text-sm"
-                >
-                  <span>Começar com Pátio Organizado</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              </article>
-
-              {/* Plano Gestão Total Pro */}
-              <article className="luxury-card relative flex flex-col justify-between rounded-2xl border-accent/65 p-6 shadow-[0_0_40px_-10px_color-mix(in_oklch,var(--accent)_28%,transparent)] sm:p-8">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-accent">
-                      <Crown className="h-3.5 w-3.5" />
-                      Gestão Completa
-                    </span>
-                    <span className="rounded-lg bg-accent px-3 py-1 text-xs font-extrabold text-slate-950">
-                      Mais Escolhido
-                    </span>
-                  </div>
-
-                  <h3 className="font-display mt-2 text-2xl font-extrabold text-foreground">
-                    Plano Gestão Total Pro
-                  </h3>
-                  <p className="mt-1.5 text-sm text-muted-foreground">
-                    Controle financeiro e operacional completo.
-                  </p>
-
-                  <div className="mt-5 flex items-baseline gap-1.5 border-b border-border pb-5">
-                    <span className="font-kpi text-4xl font-extrabold text-accent">
-                      R$ 79,90
-                    </span>
-                    <span className="text-sm font-medium text-muted-foreground">
-                      /mês
-                    </span>
-                  </div>
-
-                  <ul className="mt-5 space-y-3 text-sm">
-                    {[
-                      'Tudo do plano Pátio Organizado incluído',
-                      'Taxas de maquininha (Débito e Crédito 1x a 12x) com acréscimo automático',
-                      'Financeiro Completo com despesas e lucro líquido real',
-                      'Previsão de recebimentos mês a mês no cartão',
-                      'Controle de Estoque inteligente com alertas de reposição',
-                      'Relatórios Profissionais em PDF com CNPJ da empresa',
-                    ].map((feat) => (
-                      <li
-                        key={feat}
-                        className="flex items-start gap-2.5 text-foreground"
-                      >
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => openSignupModal('gestao_total')}
-                  className="btn-luxury-primary mt-8 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl px-5 text-sm"
-                >
-                  <span>Começar com Gestão Total Pro</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              </article>
+            <div className="mt-9">
+              <PlansShowcase
+                mode="landing"
+                billingCycle={selectedCycle}
+                onBillingCycleChange={setSelectedCycle}
+                onSelectTier={(tier, cycle) => openSignupModal(tier, cycle)}
+                showComparisonTable
+              />
             </div>
           </div>
         </section>
@@ -1564,7 +1493,7 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
               <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
                 <button
                   type="button"
-                  onClick={() => openSignupModal('gestao_total')}
+                  onClick={() => openSignupModal('completo', selectedCycle)}
                   className="btn-luxury-primary inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl px-6 text-sm whitespace-nowrap sm:w-auto sm:text-base"
                 >
                   <span>Cadastrar Meu Lava-Jato</span>
@@ -1715,63 +1644,111 @@ export function LandingPage({ onGoToLogin, onNavigate }: LandingPageProps) {
             </div>
           )}
 
-          {/* Seletor de Plano */}
-          <div>
-            <span className="mb-2 block text-xs font-semibold text-foreground">
-              Escolha seu plano *
-            </span>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setSelectedPlan('patio_organizado')}
-                className={`rounded-xl border p-3.5 text-left transition-all ${
-                  selectedPlan === 'patio_organizado'
-                    ? 'border-primary/70 bg-primary/12 shadow-[0_0_20px_color-mix(in_oklch,var(--primary)_20%,transparent)]'
-                    : 'border-border bg-background/60 hover:border-primary/40 hover:bg-surface'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display text-sm font-extrabold text-foreground">
-                    Pátio Organizado
-                  </span>
-                  {selectedPlan === 'patio_organizado' && (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
-                  )}
-                </div>
-                <p className="font-kpi mt-1 text-base font-extrabold text-primary">
-                  R$ 49,90
-                  <span className="text-xs font-medium text-muted-foreground">
-                    /mês
-                  </span>
-                </p>
-              </button>
+          {/* Seletor de Ciclo + 3 Planos + Teste Grátis */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-foreground">
+                Escolha seu plano e ciclo *
+              </span>
 
-              <button
-                type="button"
-                onClick={() => setSelectedPlan('gestao_total')}
-                className={`rounded-xl border p-3.5 text-left transition-all ${
-                  selectedPlan === 'gestao_total'
-                    ? 'border-accent/75 bg-accent/14 shadow-[0_0_22px_color-mix(in_oklch,var(--accent)_24%,transparent)]'
-                    : 'border-border bg-background/60 hover:border-accent/45 hover:bg-surface'
-                }`}
+              <div
+                role="group"
+                aria-label="Ciclo de pagamento"
+                className="inline-flex rounded-lg border border-border bg-background/70 p-0.5"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display flex items-center gap-1.5 text-sm font-extrabold text-foreground">
-                    <Crown className="h-3.5 w-3.5 text-accent" />
-                    <span>Gestão Total Pro</span>
-                  </span>
-                  {selectedPlan === 'gestao_total' && (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-accent" />
-                  )}
-                </div>
-                <p className="font-kpi mt-1 text-base font-extrabold text-accent">
-                  R$ 79,90
-                  <span className="text-xs font-medium text-muted-foreground">
-                    /mês
-                  </span>
-                </p>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCycle('mensal')}
+                  className={`min-h-[32px] rounded-md px-2.5 text-[11px] font-bold transition-colors ${
+                    selectedCycle === 'mensal'
+                      ? 'bg-primary text-slate-950'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Mensal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCycle('anual')}
+                  className={`min-h-[32px] rounded-md px-2.5 text-[11px] font-bold transition-colors ${
+                    selectedCycle === 'anual'
+                      ? 'bg-accent text-slate-950'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Anual (2 meses grátis)
+                </button>
+              </div>
             </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              {TIER_LIST.map((tier) => {
+                const isSelected = selectedTier === tier.id;
+                const priceMain =
+                  selectedCycle === 'anual'
+                    ? tier.annualPriceLabel
+                    : tier.monthlyPriceLabel;
+                return (
+                  <button
+                    key={tier.id}
+                    type="button"
+                    onClick={() => setSelectedTier(tier.id)}
+                    className={`rounded-xl border p-3 text-left transition-all ${
+                      isSelected
+                        ? tier.recommended
+                          ? 'border-accent/80 bg-accent/14 shadow-[0_0_20px_color-mix(in_oklch,var(--accent)_22%,transparent)]'
+                          : 'border-primary/75 bg-primary/12 shadow-[0_0_20px_color-mix(in_oklch,var(--primary)_18%,transparent)]'
+                        : 'border-border bg-background/60 hover:border-primary/40 hover:bg-surface'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-display text-xs font-extrabold text-foreground sm:text-sm">
+                        {tier.title}
+                      </span>
+                      {isSelected && (
+                        <CheckCircle2
+                          className={`h-4 w-4 shrink-0 ${
+                            tier.recommended ? 'text-accent' : 'text-primary'
+                          }`}
+                        />
+                      )}
+                    </div>
+                    <p
+                      className={`font-kpi tabular-nums mt-1 text-sm font-extrabold sm:text-base ${
+                        tier.recommended ? 'text-accent' : 'text-primary'
+                      }`}
+                    >
+                      {priceMain}
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        {selectedCycle === 'anual' ? '/ano' : '/mês'}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-[10px] font-semibold text-muted-foreground">
+                      {tier.userLimitLabel}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={wantsFreeTrial}
+                  onChange={(e) => setWantsFreeTrial(e.target.checked)}
+                  className="h-4 w-4 shrink-0 rounded border-border accent-emerald-500"
+                />
+                <span className="font-semibold text-foreground">
+                  Quero iniciar com{' '}
+                  <strong className="text-emerald-700 dark:text-emerald-300">
+                    7 dias grátis
+                  </strong>{' '}
+                  para testar na prática
+                </span>
+              </div>
+              <Sparkles className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            </label>
           </div>
 
           {/* Campos do Formulário */}

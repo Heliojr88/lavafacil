@@ -168,7 +168,7 @@ export function TermsOfUsePage({
             </h2>
             <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted-foreground">
               <li>
-                <strong className="text-foreground">Modalidades Disponíveis:</strong> o acesso é ofertado nos planos <em>Pátio Organizado</em> e <em>Gestão Total Pro</em>, com valores e recursos exibidos na página comercial no momento da contratação.
+                <strong className="text-foreground">Modalidades Disponíveis:</strong> o acesso é ofertado nos planos <em>Básico</em>, <em>Intermediário</em> e <em>Completo</em> (com ciclos Mensal ou Anual e período de teste grátis de 7 dias quando aplicável), com valores e recursos exibidos na página comercial no momento da contratação.
               </li>
               <li>
                 <strong className="text-foreground">Ativação e Renovação:</strong> novos cadastros aguardam aprovação e confirmação de pagamento pelo administrador da plataforma antes da liberação integral do painel operacional. A continuidade do acesso depende da renovação mensal até a data de vencimento contratada.

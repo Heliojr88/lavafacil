@@ -60,6 +60,8 @@ export function PlateQuickRegisterSheet({
   const [price, setPrice] = useState<string>('50');
   const [staffId, setStaffId] = useState<string>('');
   const [notes, setNotes] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   const activeServices = state.serviceCatalog.filter((s) => s.active);
   const selectableServices =
@@ -91,6 +93,8 @@ export function PlateQuickRegisterSheet({
         getPreferredDefaultWasherId(state.staff, activeYardCountByStaff)
       );
       setNotes('');
+      setIsSubmitting(false);
+      setSubmitError('');
     }
     wasOpenRef.current = open;
   }, [open, initialPlate]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -137,9 +141,11 @@ export function PlateQuickRegisterSheet({
     setStep(3);
   };
 
-  const handleFinish = (e: React.FormEvent) => {
+  const handleFinish = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (selectedServices.length === 0) {
+      setSubmitError('Selecione pelo menos um serviço para continuar.');
       showToast('Selecione pelo menos um serviço para continuar.', 'warning');
       return;
     }
@@ -149,28 +155,40 @@ export function PlateQuickRegisterSheet({
     const memberCommission = selectedMember?.defaultCommissionPercent ?? 0;
     const combinedServiceNames = selectedServices.map((s) => s.name).join(' + ');
 
-    registerAndStartWash({
-      customer: {
-        name,
-        phone: phone.trim(),
-        cpf: cpf.trim() || 'Não informado',
-        email: email.trim() || 'Não informado',
-      },
-      vehicle: {
-        plate: normalizePlate(plate),
-        model,
-        color: color.trim() || 'Não informada',
-        fipeValue: 0,
-      },
-      service: {
-        serviceType: combinedServiceNames,
-        price: numericPrice,
-        staffId: staffId || undefined,
-        commissionPercent: memberCommission,
-        notes,
-      },
-    });
-    onClose();
+    setSubmitError('');
+    setIsSubmitting(true);
+    try {
+      const res = await registerAndStartWash({
+        customer: {
+          name,
+          phone: phone.trim(),
+          cpf: cpf.trim() || 'Não informado',
+          email: email.trim() || 'Não informado',
+        },
+        vehicle: {
+          plate: normalizePlate(plate),
+          model,
+          color: color.trim() || 'Não informada',
+          fipeValue: 0,
+        },
+        service: {
+          serviceType: combinedServiceNames,
+          price: numericPrice,
+          staffId: staffId || undefined,
+          commissionPercent: memberCommission,
+          notes,
+        },
+      });
+      if (!res.ok) {
+        setSubmitError(
+          res.error || 'Não foi possível salvar a ordem de serviço na nuvem.'
+        );
+        return;
+      }
+      onClose();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const stepTitles: Record<1 | 2 | 3, string> = {
@@ -478,9 +496,12 @@ export function PlateQuickRegisterSheet({
                     </option>
                   );
                 })}
-                <option value={state.adminProfile.id}>
-                  {state.adminProfile.name} (Administrador)
-                </option>
+                {state.adminProfile.id &&
+                  !orderedStaff.some((m) => m.id === state.adminProfile.id) && (
+                    <option value={state.adminProfile.id}>
+                      {state.adminProfile.name} (Administrador)
+                    </option>
+                  )}
               </select>
             </div>
           </div>
@@ -491,28 +512,46 @@ export function PlateQuickRegisterSheet({
             </label>
             <input
               type="text"
+              maxLength={400}
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => {
+                setNotes(e.target.value);
+                setSubmitError('');
+              }}
               placeholder="Ex: Cuidado com som no porta-malas"
               className="luxury-input w-full min-h-[44px] rounded-xl px-4 text-sm"
             />
           </div>
 
+          {submitError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300"
+            >
+              {submitError}
+            </p>
+          )}
+
           <div className="flex gap-3 pt-2">
             <button
               type="button"
-              onClick={() => setStep(2)}
-              className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-xl border border-border bg-background/60 px-4 text-sm font-semibold text-foreground hover:border-primary/40"
+              disabled={isSubmitting}
+              onClick={() => {
+                setSubmitError('');
+                setStep(2);
+              }}
+              className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-xl border border-border bg-background/60 px-4 text-sm font-semibold text-foreground hover:border-primary/40 disabled:opacity-60"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Voltar</span>
             </button>
             <button
               type="submit"
-              className="btn-luxury-primary flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl px-5 text-base whitespace-nowrap"
+              disabled={isSubmitting}
+              className="btn-luxury-primary flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl px-5 text-base whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Check className="h-5 w-5" />
-              <span>Colocar no Pátio</span>
+              <span>{isSubmitting ? 'Salvando...' : 'Colocar no Pátio'}</span>
             </button>
           </div>
         </form>

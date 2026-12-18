@@ -52,7 +52,9 @@ import {
   AssinaturaStatusPagamento,
   EmpresaPlan,
   EmpresaRecord,
+  BillingCycle,
   EmpresaStatus,
+  PlanTierId,
   SuperAdminCompanyProfile,
   WhatsAppLeadRecord,
 } from '../types/lavafacil';
@@ -65,16 +67,22 @@ import {
   ASSINATURA_GATEWAY_OPTIONS,
   ASSINATURA_METODO_OPTIONS,
   ASSINATURA_STATUS_OPTIONS,
-  PLAN_LIST,
+  TIER_CATALOG,
+  TIER_LIST,
+  TRIAL_DAYS_DURATION,
   computeRenewedDueDateYmd,
   getAssinaturaGatewayLabel,
   getAssinaturaMetodoLabel,
   getAssinaturaStatusLabel,
-  getEmpresaPlanNumericPrice,
   getEmpresaPlanPrice,
   getEmpresaPlanTitle,
+  getTierPriceLabel,
   isProPlan,
   normalizeEmpresaPlan,
+  resolveEmpresaBillingCycle,
+  resolveEmpresaPlanTier,
+  resolveEmpresaTrialInfo,
+  tierToBaseEmpresaPlan,
 } from '../utils/plans';
 import {
   DEMO_FIREBASE_AUTH_EMAILS,
@@ -92,6 +100,7 @@ import {
 } from '../services/mercadopagoClient';
 import { usernameToFirebaseEmail } from '../lib/firebase';
 import { BottomSheet } from './BottomSheet';
+import { CompanyLogoUploadField } from './CompanyLogo';
 
 type StatusFilter = 'todos' | EmpresaStatus | 'vencendo';
 
@@ -233,7 +242,7 @@ const WHATSAPP_INTENT_OPTIONS: readonly WhatsAppIntentOption[] = [
   {
     id: 'upgrade_plano',
     title: 'Upgrade / Troca de Plano',
-    subtitle: 'Pátio ↔ Gestão Total Pro',
+    subtitle: 'Básico ↔ Intermediário ↔ Completo',
   },
   {
     id: 'suporte_tecnico',
@@ -305,9 +314,11 @@ function buildCompanyWhatsappIntentMessage(params: {
   const { empresa, dueInfo, intentId, mpCheckoutUrl } = params;
   const firstName = empresa.nomeDono.trim().split(' ')[0] || 'parceiro';
   const nomeEmpresa = empresa.nomeFantasia.trim() || 'seu lava-jato';
-  const normalizedPlan = normalizeEmpresaPlan(empresa.plano);
-  const planoNome = getEmpresaPlanTitle(normalizedPlan);
-  const planoPreco = getEmpresaPlanPrice(normalizedPlan);
+  const planTier = resolveEmpresaPlanTier(empresa);
+  const billingCycle = resolveEmpresaBillingCycle(empresa);
+  const trialInfo = resolveEmpresaTrialInfo(empresa);
+  const planoNome = getEmpresaPlanTitle(empresa.plano, empresa);
+  const planoPreco = getEmpresaPlanPrice(empresa.plano, empresa);
   const statusMeta = getCompanyWhatsappStatusMeta(empresa, dueInfo);
   const vencimentoTexto =
     empresa.assinaturaStatusPagamento === 'isento'
@@ -335,9 +346,11 @@ function buildCompanyWhatsappIntentMessage(params: {
       break;
     case 'upgrade_plano':
       blockBody =
-        normalizedPlan === 'gestao_total'
-          ? `Vi que a *${nomeEmpresa}* está utilizando o plano *${planoNome}* (R$ 79,90/mês) e queria conversar sobre os recursos da sua assinatura ou uma eventual troca para o *Pátio Organizado* (R$ 49,90/mês). Se quiser revisar a diferença entre os planos, te explico rapidinho! \u{1F451}`
-          : `Vi que a *${nomeEmpresa}* está utilizando o plano *${planoNome}* e queria te mostrar como o upgrade para o *Gestão Total Pro* (R$ 79,90/mês) libera recursos completos de gestão financeira, comissão e controle avançado do pátio. Se quiser ativar ou tirar dúvidas sobre a diferença entre os planos, te explico rapidinho! \u{1F451}`;
+        planTier === 'completo'
+          ? `Vi que a *${nomeEmpresa}* está utilizando o *Plano ${planoNome}* (${planoPreco}) e queria conversar sobre os recursos da sua assinatura ou um eventual ajuste para o *Intermediário* (R$ 89,90/mês) ou *Básico* (R$ 59,90/mês). Se quiser revisar a diferença entre os planos, te explico rapidinho! \u{1F451}`
+          : planTier === 'intermediario'
+          ? `Vi que a *${nomeEmpresa}* está utilizando o *Plano ${planoNome}* (${planoPreco}) e queria te mostrar como o upgrade para o *Plano Completo* (R$ 129,90/mês) libera usuários ilimitados, perfil Recepcionista, taxas da maquininha, Financeiro Completo, Estoque e relatórios em PDF. Se quiser ativar ou tirar dúvidas, te explico rapidinho! \u{1F451}`
+          : `Vi que a *${nomeEmpresa}* está utilizando o *Plano ${planoNome}* (${planoPreco}) e queria te mostrar como os planos *Intermediário* (R$ 89,90/mês, com Frente de Caixa) ou *Completo* (R$ 129,90/mês, com usuários ilimitados, Financeiro e Estoque) podem destravar ainda mais sua operação! \u{1F451}`;
       break;
     case 'suporte_tecnico':
       blockBody = `Estou à disposição para te ajudar com qualquer dúvida técnica, ajuste de cadastro ou operação diária da *${nomeEmpresa}* no *LavaFácil*. Me conta o que está acontecendo para resolvermos rápido! \u{1F6E0}\u{FE0F}`;
@@ -361,7 +374,10 @@ function buildCompanyWhatsappIntentMessage(params: {
     ``,
     `\u{1F4CB} *Resumo da conta:*`,
     `\u{1F3E2} *Estabelecimento:* ${nomeEmpresa}`,
-    `\u{1F48E} *Plano:* ${planoNome} (${planoPreco})`,
+    `\u{1F48E} *Plano:* ${planoNome} (${planoPreco} · ${billingCycle === 'anual' ? 'Anual' : 'Mensal'})`,
+    ...(trialInfo.isTrial && trialInfo.trialEndsAt
+      ? [`\u{1F381} *Teste grátis:* válido até ${formatDueDatePtBr(trialInfo.trialEndsAt)}`]
+      : []),
     `\u{1F4C5} *Vencimento:* ${vencimentoTexto}`,
     `\u{2139}\u{FE0F} *Status:* ${statusMeta.label}`,
     ``,
@@ -416,7 +432,10 @@ function buildMpCheckoutWhatsappUrl(
     style: 'currency',
     currency: 'BRL',
   });
-  const text = `Olá, ${firstName}! Segue o link seguro do Mercado Pago (Pix, Boleto ou Cartão) para o plano *${checkout.planTitle}* (${amountLabel}/mês) do *${emp.nomeFantasia}* no LavaFácil:\n\n${checkout.checkoutUrl}\n\nAssim que o pagamento for aprovado, seu acesso será liberado automaticamente por +30 dias!`;
+  const isAnnual = checkout.billingCycle === 'anual';
+  const cycleUnit = isAnnual ? '/ano' : '/mês';
+  const renewDays = isAnnual ? 365 : 30;
+  const text = `Olá, ${firstName}! Segue o link seguro do Mercado Pago (Pix, Boleto ou Cartão) para o plano *${checkout.planTitle}* (${amountLabel}${cycleUnit}) do *${emp.nomeFantasia}* no LavaFácil:\n\n${checkout.checkoutUrl}\n\nAssim que o pagamento for aprovado, seu acesso será liberado automaticamente por +${renewDays} dias!`;
   return `https://api.whatsapp.com/send?phone=${full}&text=${encodeURIComponent(text)}`;
 }
 
@@ -543,8 +562,9 @@ export function SuperAdminDashboard() {
   const [mpVerifyingEmpresaId, setMpVerifyingEmpresaId] = useState<
     string | null
   >(null);
-  const [mpModalPlan, setMpModalPlan] =
-    useState<EmpresaPlan>('gestao_total');
+  const [mpModalTier, setMpModalTier] =
+    useState<PlanTierId>('completo');
+  const [mpModalCycle, setMpModalCycle] = useState<BillingCycle>('mensal');
 
   // Modal de Limpeza / Preparação para Produção
   const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
@@ -563,7 +583,11 @@ export function SuperAdminDashboard() {
   const [newTelefone, setNewTelefone] = useState('');
   const [newCidade, setNewCidade] = useState('');
   const [newUf, setNewUf] = useState('');
-  const [newPlano, setNewPlano] = useState<EmpresaPlan>('gestao_total');
+  const [newLogoDataUrl, setNewLogoDataUrl] = useState('');
+  const [newPlanTier, setNewPlanTier] = useState<PlanTierId>('completo');
+  const [newBillingCycle, setNewBillingCycle] =
+    useState<BillingCycle>('mensal');
+  const [newIsTrial, setNewIsTrial] = useState(false);
   const [newStatusInicial, setNewStatusInicial] = useState<
     'ativo' | 'aguardando_aprovacao'
   >('ativo');
@@ -629,10 +653,12 @@ export function SuperAdminDashboard() {
     const pendingLeadsTotal = activeLeads.length;
     const aguardando = aguardandoEmpresas + pendingLeadsTotal;
     const bloqueados = empresas.filter((e) => e.status === 'bloqueado').length;
-    const mrr = activeList.reduce(
-      (acc, emp) => acc + getEmpresaPlanNumericPrice(emp.plano),
-      0
-    );
+    const mrr = activeList.reduce((acc, emp) => {
+      const tier = resolveEmpresaPlanTier(emp);
+      const cycle = resolveEmpresaBillingCycle(emp);
+      const def = TIER_CATALOG[tier];
+      return acc + (cycle === 'anual' ? def.annualMonthlyEquivalent : def.monthlyPrice);
+    }, 0);
     const vencendoOuVencidos = activeList.filter((emp) => {
       const due = getDueStatus(
         emp.assinaturaProximoVencimento || emp.dueDate,
@@ -763,14 +789,29 @@ export function SuperAdminDashboard() {
 
   const handleGenerateMpLink = async (
     emp: EmpresaRecord,
-    planId: EmpresaPlan
+    tierOrPlan: PlanTierId | EmpresaPlan,
+    billingCycle?: BillingCycle
   ) => {
     if (mpGeneratingEmpresaId) return;
     setMpGeneratingEmpresaId(emp.id);
+    const resolvedTier: PlanTierId =
+      tierOrPlan === 'basico' ||
+      tierOrPlan === 'intermediario' ||
+      tierOrPlan === 'completo'
+        ? tierOrPlan
+        : resolveEmpresaPlanTier({
+            plano: tierOrPlan,
+            internalNotes: emp.internalNotes,
+          });
+    const resolvedCycle: BillingCycle =
+      billingCycle || resolveEmpresaBillingCycle(emp);
+    const basePlanId = tierToBaseEmpresaPlan(resolvedTier);
     try {
       const res = await createMercadoPagoCheckout({
         empresaId: emp.id,
-        planId,
+        planId: basePlanId,
+        planTier: resolvedTier,
+        billingCycle: resolvedCycle,
       });
       setMpLinksByEmpresa((prev) => ({ ...prev, [emp.id]: res }));
       try {
@@ -1058,7 +1099,10 @@ export function SuperAdminDashboard() {
     setNewTelefone('');
     setNewCidade('');
     setNewUf('');
-    setNewPlano('gestao_total');
+    setNewLogoDataUrl('');
+    setNewPlanTier('completo');
+    setNewBillingCycle('mensal');
+    setNewIsTrial(false);
     setNewStatusInicial('ativo');
     setNewCobrancaInicial('pago');
     setNewDueDate(computeRenewedDueDateYmd(null, 30));
@@ -1084,7 +1128,9 @@ export function SuperAdminDashboard() {
     setNewNomeFantasia(lead.nomeLavaJato);
     setNewCnpjCpf(lead.cnpj || '');
     setNewTelefone(formatPhoneMask(lead.whatsapp));
-    setNewPlano(normalizeEmpresaPlan(lead.plano));
+    setNewPlanTier(resolveEmpresaPlanTier({ plano: lead.plano }));
+    setNewBillingCycle('mensal');
+    setNewIsTrial(false);
     setNewUsuarioOuEmail(lead.email);
     setNewStatusInicial('ativo');
     setNewCobrancaInicial('pago');
@@ -1178,7 +1224,11 @@ export function SuperAdminDashboard() {
         telefone: newTelefone,
         cidade: newCidade,
         uf: newUf,
-        plano: newPlano,
+        plano: tierToBaseEmpresaPlan(newPlanTier),
+        planTier: newPlanTier,
+        billingCycle: newBillingCycle,
+        isTrial: newIsTrial,
+        logoDataUrl: newLogoDataUrl || undefined,
         statusInicial: newStatusInicial,
         dueDate:
           newStatusInicial === 'ativo' && newCobrancaInicial === 'isento'
@@ -1396,7 +1446,8 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
     setModalDueDate(emp.assinaturaProximoVencimento || emp.dueDate || '');
     setModalNotes(emp.internalNotes || '');
     setModalRenewObs('');
-    setMpModalPlan(normalizeEmpresaPlan(emp.plano));
+    setMpModalTier(resolveEmpresaPlanTier(emp));
+    setMpModalCycle(resolveEmpresaBillingCycle(emp));
 
     const empUsers = usersByEmpresa.get(emp.id) || [];
     const owner =
@@ -2225,7 +2276,10 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
               const isBusy = busyId === emp.id;
               const isEditing = editingId === emp.id;
               const normalizedPlano = normalizeEmpresaPlan(emp.plano);
-              const empIsPro = isProPlan(emp.plano);
+              const empTier = resolveEmpresaPlanTier(emp);
+              const empCycle = resolveEmpresaBillingCycle(emp);
+              const empTrialInfo = resolveEmpresaTrialInfo(emp);
+              const empIsPro = isProPlan(normalizedPlano);
               const dueInfo = getDueStatus(
                 emp.assinaturaProximoVencimento || emp.dueDate,
                 emp.assinaturaStatusPagamento
@@ -2254,8 +2308,10 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                           <span
                             className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold ${
-                              empIsPro
+                              empTier === 'completo'
                                 ? 'border-accent/40 bg-accent/15 text-amber-800 dark:text-accent'
+                                : empTier === 'intermediario'
+                                ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
                                 : 'border-primary/35 bg-primary/12 text-sky-800 dark:text-primary'
                             }`}
                           >
@@ -2263,10 +2319,15 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                               <Crown className="h-3 w-3 text-accent" />
                             )}
                             <span>
-                              {getEmpresaPlanTitle(emp.plano)} ·{' '}
-                              {getEmpresaPlanPrice(emp.plano)}
+                              {getEmpresaPlanTitle(emp.plano, emp)} ·{' '}
+                              {getEmpresaPlanPrice(emp.plano, emp)}
                             </span>
                           </span>
+                          {empTrialInfo.isTrial && (
+                            <span className="inline-flex items-center rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold text-amber-800 dark:text-amber-300">
+                              Teste grátis · {empTrialInfo.daysRemaining ?? 0}d
+                            </span>
+                          )}
                           <span>
                             · Cadastro em {formatDatePtBr(emp.createdAt)}
                           </span>
@@ -2439,18 +2500,50 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
 
                     {/* Alterar Plano em Tempo Real */}
                     <div className="mt-3 rounded-xl border border-border bg-background/55 p-2.5">
-                      <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-foreground">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-foreground">
                         <span>Alterar Plano</span>
-                        <span className="font-normal text-muted-foreground">
-                          Atualiza em tempo real
-                        </span>
+                        <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+                          {(['mensal', 'anual'] as BillingCycle[]).map(
+                            (cycleOpt) => {
+                              const activeCycle = empCycle === cycleOpt;
+                              return (
+                                <button
+                                  key={cycleOpt}
+                                  type="button"
+                                  disabled={isBusy || activeCycle}
+                                  onClick={() => {
+                                    void (async () => {
+                                      setBusyId(emp.id);
+                                      try {
+                                        await updateEmpresaPlan(
+                                          emp.id,
+                                          empTier,
+                                          { billingCycle: cycleOpt }
+                                        );
+                                      } finally {
+                                        setBusyId(null);
+                                      }
+                                    })();
+                                  }}
+                                  className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                    activeCycle
+                                      ? 'bg-primary text-white dark:text-slate-950'
+                                      : 'text-muted-foreground hover:text-foreground'
+                                  }`}
+                                >
+                                  {cycleOpt === 'anual' ? 'Anual' : 'Mensal'}
+                                </button>
+                              );
+                            }
+                          )}
+                        </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {PLAN_LIST.map((planOpt) => {
-                          const selected = normalizedPlano === planOpt.id;
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {TIER_LIST.map((tierOpt) => {
+                          const selected = empTier === tierOpt.id;
                           return (
                             <button
-                              key={planOpt.id}
+                              key={tierOpt.id}
                               type="button"
                               disabled={isBusy || selected}
                               onClick={() => {
@@ -2459,25 +2552,26 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                                   try {
                                     await updateEmpresaPlan(
                                       emp.id,
-                                      planOpt.id as EmpresaPlan
+                                      tierOpt.id,
+                                      { billingCycle: empCycle }
                                     );
                                   } finally {
                                     setBusyId(null);
                                   }
                                 })();
                               }}
-                              className={`flex min-h-[36px] items-center justify-center gap-1 rounded-lg border px-2 text-xs font-bold transition-colors disabled:cursor-default ${
+                              className={`flex min-h-[36px] items-center justify-center gap-1 rounded-lg border px-1.5 text-[11px] font-bold transition-colors disabled:cursor-default ${
                                 selected
-                                  ? planOpt.id === 'gestao_total'
+                                  ? tierOpt.id === 'completo'
                                     ? 'border-accent bg-accent text-slate-950'
                                     : 'border-primary bg-primary text-white dark:text-slate-950'
                                   : 'border-border bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground'
                               }`}
                             >
-                              {planOpt.id === 'gestao_total' && (
+                              {tierOpt.id === 'completo' && (
                                 <Crown className="h-3 w-3 shrink-0" />
                               )}
-                              <span className="truncate">{planOpt.title}</span>
+                              <span className="truncate">{tierOpt.title}</span>
                             </button>
                           );
                         })}
@@ -2729,7 +2823,7 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                           type="button"
                           disabled={mpGeneratingEmpresaId === emp.id}
                           onClick={() => {
-                            void handleGenerateMpLink(emp, normalizedPlano);
+                            void handleGenerateMpLink(emp, empTier, empCycle);
                           }}
                           className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/12 px-3 text-xs font-bold whitespace-nowrap text-sky-700 transition-colors hover:bg-sky-500/20 disabled:opacity-60 dark:text-sky-300"
                         >
@@ -3294,7 +3388,7 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                 </button>
               </div>
 
-              {/* Cobrança Online Automática via Mercado Pago (Dois Planos) */}
+              {/* Cobrança Online Automática via Mercado Pago (3 Planos + Mensal/Anual) */}
               {firebaseConfigured && mpConfigured !== false && (
                 <div className="space-y-3 rounded-xl border border-sky-500/35 bg-sky-500/8 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3302,37 +3396,57 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                       <CreditCard className="h-4 w-4" />
                       <span>Checkout Pro · Mercado Pago</span>
                     </div>
-                    {mpConfigured && mpSandbox && (
-                      <span className="rounded border border-accent/40 bg-accent/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-accent">
-                        Sandbox (Teste)
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+                        {(['mensal', 'anual'] as BillingCycle[]).map(
+                          (cycleOpt) => (
+                            <button
+                              key={cycleOpt}
+                              type="button"
+                              onClick={() => setMpModalCycle(cycleOpt)}
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                                mpModalCycle === cycleOpt
+                                  ? 'bg-primary text-white dark:text-slate-950'
+                                  : 'text-muted-foreground hover:text-foreground'
+                              }`}
+                            >
+                              {cycleOpt === 'anual' ? 'Anual (-2m)' : 'Mensal'}
+                            </button>
+                          )
+                        )}
+                      </div>
+                      {mpConfigured && mpSandbox && (
+                        <span className="rounded border border-accent/40 bg-accent/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-accent">
+                          Sandbox
+                        </span>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {PLAN_LIST.map((planOpt) => {
-                      const activeChoice = mpModalPlan === planOpt.id;
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {TIER_LIST.map((tierOpt) => {
+                      const activeChoice = mpModalTier === tierOpt.id;
                       return (
                         <button
-                          key={planOpt.id}
+                          key={tierOpt.id}
                           type="button"
-                          onClick={() => setMpModalPlan(planOpt.id)}
-                          className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                          onClick={() => setMpModalTier(tierOpt.id)}
+                          className={`flex flex-col items-start justify-between gap-1 rounded-xl border px-3 py-2 text-left text-xs font-bold transition-colors ${
                             activeChoice
-                              ? planOpt.id === 'gestao_total'
+                              ? tierOpt.id === 'completo'
                                 ? 'border-accent bg-accent/15 text-foreground'
                                 : 'border-primary bg-primary/15 text-foreground'
                               : 'border-border bg-surface text-muted-foreground hover:text-foreground'
                           }`}
                         >
                           <span className="flex items-center gap-1">
-                            {planOpt.id === 'gestao_total' && (
+                            {tierOpt.id === 'completo' && (
                               <Crown className="h-3.5 w-3.5 text-accent" />
                             )}
-                            <span>{planOpt.title}</span>
+                            <span>{tierOpt.title}</span>
                           </span>
                           <span className="font-kpi text-primary">
-                            {planOpt.priceLabel}
+                            {getTierPriceLabel(tierOpt.id, mpModalCycle)}
                           </span>
                         </button>
                       );
@@ -3344,7 +3458,11 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                       type="button"
                       disabled={mpGeneratingEmpresaId === supportEmpresa.id}
                       onClick={() => {
-                        void handleGenerateMpLink(supportEmpresa, mpModalPlan);
+                        void handleGenerateMpLink(
+                          supportEmpresa,
+                          mpModalTier,
+                          mpModalCycle
+                        );
                       }}
                       className="btn-electric inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold disabled:opacity-60"
                     >
@@ -4590,38 +4708,125 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="mb-1.5 block text-xs font-semibold text-foreground">
-                    Plano inicial *
-                  </label>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {PLAN_LIST.map((plan) => {
-                      const selected = newPlano === plan.id;
+                  <CompanyLogoUploadField
+                    value={newLogoDataUrl}
+                    companyName={newNomeFantasia}
+                    onChange={setNewLogoDataUrl}
+                    label="Logo da empresa (opcional)"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-foreground">
+                      Plano inicial e ciclo *
+                    </label>
+                    <div className="inline-flex rounded-xl border border-border bg-surface p-0.5">
+                      {(['mensal', 'anual'] as BillingCycle[]).map((cycleOpt) => {
+                        const activeCycle = newBillingCycle === cycleOpt;
+                        return (
+                          <button
+                            key={cycleOpt}
+                            type="button"
+                            onClick={() => {
+                              setNewBillingCycle(cycleOpt);
+                              if (!newIsTrial && newCobrancaInicial !== 'isento') {
+                                setNewDueDate(
+                                  computeRenewedDueDateYmd(
+                                    null,
+                                    cycleOpt === 'anual' ? 365 : 30
+                                  )
+                                );
+                              }
+                            }}
+                            className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                              activeCycle
+                                ? 'bg-primary text-white dark:text-slate-950'
+                                : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            {cycleOpt === 'anual'
+                              ? 'Anual (2 meses grátis)'
+                              : 'Mensal'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {TIER_LIST.map((tierOpt) => {
+                      const selected = newPlanTier === tierOpt.id;
                       return (
                         <button
-                          key={plan.id}
+                          key={tierOpt.id}
                           type="button"
-                          onClick={() => setNewPlano(plan.id)}
+                          onClick={() => setNewPlanTier(tierOpt.id)}
                           className={`rounded-xl border p-3 text-left transition-colors ${
                             selected
                               ? 'border-primary bg-primary/12 ring-2 ring-primary/25'
                               : 'border-border bg-surface hover:border-primary/40'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center justify-between gap-1.5">
                             <span className="text-xs font-extrabold text-foreground">
-                              {plan.title}
+                              {tierOpt.title}
                             </span>
                             <span className="font-kpi text-xs font-extrabold text-primary">
-                              {plan.priceLabel}
+                              {getTierPriceLabel(tierOpt.id, newBillingCycle)}
                             </span>
                           </div>
                           <p className="mt-1 text-[11px] text-muted-foreground">
-                            {plan.shortDesc}
+                            {tierOpt.userLimitLabel}
                           </p>
                         </button>
                       );
                     })}
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextTrial = !newIsTrial;
+                      setNewIsTrial(nextTrial);
+                      if (nextTrial) {
+                        setNewStatusInicial('ativo');
+                        setNewCobrancaInicial('pendente');
+                        setNewDueDate(
+                          computeRenewedDueDateYmd(null, TRIAL_DAYS_DURATION)
+                        );
+                      } else {
+                        setNewDueDate(
+                          computeRenewedDueDateYmd(
+                            null,
+                            newBillingCycle === 'anual' ? 365 : 30
+                          )
+                        );
+                      }
+                    }}
+                    className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs transition-colors ${
+                      newIsTrial
+                        ? 'border-amber-500/50 bg-amber-500/12 text-amber-900 dark:text-amber-200'
+                        : 'border-border bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                    }`}
+                  >
+                    <div>
+                      <span className="font-extrabold">
+                        Liberar {TRIAL_DAYS_DURATION} dias grátis (Trial)
+                      </span>
+                      <p className="text-[11px] opacity-85">
+                        Ativa a loja imediatamente com vencimento em +{TRIAL_DAYS_DURATION} dias e banner de contagem regressiva.
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-extrabold ${
+                        newIsTrial
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'border border-border bg-background text-muted-foreground'
+                      }`}
+                    >
+                      {newIsTrial ? 'Ativo' : 'Ativar'}
+                    </span>
+                  </button>
                 </div>
 
                 <div>
@@ -4698,6 +4903,10 @@ O painel do *${summaryInfo.empresa.nomeFantasia}* (${planLabel}) foi criado. ${s
                       Data de vencimento inicial{' '}
                       {newCobrancaInicial === 'isento'
                         ? '(não aplicável para loja isenta)'
+                        : newIsTrial
+                        ? `(+${TRIAL_DAYS_DURATION} dias grátis, editável)`
+                        : newBillingCycle === 'anual'
+                        ? '(+365 dias sugeridos, editável)'
                         : '(+30 dias sugeridos, editável)'}
                     </label>
                     <input

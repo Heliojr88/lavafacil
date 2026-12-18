@@ -17,7 +17,9 @@ import {
   User,
 } from 'lucide-react';
 import { BottomSheet } from './BottomSheet';
+import { CompanyLogoUploadField } from './CompanyLogo';
 import { ProUpgradeGate } from './ProUpgradeGate';
+import { PlansComparisonModal } from './PlansComparisonModal';
 import { useLavaFacil } from '../context/LavaFacilContext';
 import {
   BRAZIL_STATES,
@@ -27,7 +29,7 @@ import {
   formatPhoneMask,
 } from '../data/fipeCatalog';
 import { PaymentFeesConfig } from '../types/lavafacil';
-import { getEmpresaPlanFullLabel } from '../utils/plans';
+import { TIER_CATALOG } from '../utils/plans';
 
 interface ProfileSettingsSheetProps {
   open: boolean;
@@ -44,6 +46,11 @@ export function ProfileSettingsSheet({
     state,
     activeEmpresa,
     currentUser,
+    currentPlanTier,
+    currentBillingCycle,
+    planCapabilities,
+    trialInfo,
+    activeUsersCount,
     isAdmin,
     isCaixa,
     isRecepcionista,
@@ -61,6 +68,7 @@ export function ProfileSettingsSheet({
   } = useLavaFacil();
 
   const [section, setSection] = useState<SettingsSection>('perfil');
+  const [plansModalOpen, setPlansModalOpen] = useState(false);
 
   // Own profile state
   const [name, setName] = useState('');
@@ -86,6 +94,7 @@ export function ProfileSettingsSheet({
   const [shopNeighborhood, setShopNeighborhood] = useState('');
   const [shopCity, setShopCity] = useState('');
   const [shopState, setShopState] = useState('');
+  const [shopLogoDataUrl, setShopLogoDataUrl] = useState('');
   const [companySavedFeedback, setCompanySavedFeedback] = useState(false);
 
   // Admin Service Catalog management
@@ -128,6 +137,7 @@ export function ProfileSettingsSheet({
       setShopNeighborhood(state.shopSettings.neighborhood || '');
       setShopCity(state.shopSettings.city || '');
       setShopState(state.shopSettings.state || '');
+      setShopLogoDataUrl(state.shopSettings.logoDataUrl || '');
       setCompanySavedFeedback(false);
       setNewSvcName('');
       setNewSvcPrice('');
@@ -196,6 +206,7 @@ export function ProfileSettingsSheet({
       neighborhood: shopNeighborhood,
       city: shopCity,
       state: shopState,
+      logoDataUrl: shopLogoDataUrl,
     });
     setCompanySavedFeedback(true);
   };
@@ -637,7 +648,7 @@ export function ProfileSettingsSheet({
                         </span>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Pix, Débito e Crédito (1x a 12x) · Toque para liberar no Gestão Total Pro
+                        Pix, Débito e Crédito (1x a 12x) · Toque para liberar no Plano Completo
                       </p>
                     </div>
                   </div>
@@ -870,14 +881,44 @@ export function ProfileSettingsSheet({
         {section === 'admin' && isAdmin && (
           <div className="space-y-5">
             {activeEmpresa && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/60 px-3.5 py-2.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-                  {isPro && <Crown className="h-4 w-4 text-accent" />}
-                  <span>Plano Atual</span>
+              <div className="space-y-2.5 rounded-xl border border-border bg-background/60 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                    {currentPlanTier !== 'basico' && (
+                      <Crown className="h-4 w-4 text-accent" />
+                    )}
+                    <span>
+                      Plano {TIER_CATALOG[currentPlanTier].title} ·{' '}
+                      {currentBillingCycle === 'anual' ? 'Anual' : 'Mensal'}
+                    </span>
+                  </div>
+                  <span className="font-kpi tabular-nums text-xs font-extrabold text-sky-700 dark:text-primary">
+                    {currentBillingCycle === 'anual'
+                      ? `${TIER_CATALOG[currentPlanTier].annualPriceLabel}/ano`
+                      : `${TIER_CATALOG[currentPlanTier].monthlyPriceLabel}/mês`}
+                  </span>
                 </div>
-                <span className="text-xs font-extrabold text-sky-700 dark:text-primary">
-                  {getEmpresaPlanFullLabel(activeEmpresa.plano)}
-                </span>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span className="font-kpi tabular-nums">
+                    Usuários ativos: {activeUsersCount} de{' '}
+                    {planCapabilities.maxActiveUsers ?? 'Ilimitado'}
+                  </span>
+                  {trialInfo.isTrial && (
+                    <span className="font-kpi tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+                      Teste grátis: {trialInfo.daysRemaining}{' '}
+                      {trialInfo.daysRemaining === 1 ? 'dia' : 'dias'}
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setPlansModalOpen(true)}
+                  className="btn-electric flex min-h-[40px] w-full items-center justify-center rounded-xl px-3 text-xs font-bold"
+                >
+                  Comparar os 3 planos e mudar assinatura
+                </button>
               </div>
             )}
 
@@ -886,6 +927,16 @@ export function ProfileSettingsSheet({
                 <Building2 className="h-4 w-4 text-sky-700 dark:text-primary" />
                 <span>Dados da Empresa</span>
               </div>
+
+              <CompanyLogoUploadField
+                value={shopLogoDataUrl}
+                companyName={shopName || activeEmpresa?.nomeFantasia}
+                onChange={(nextLogo) => {
+                  setShopLogoDataUrl(nextLogo);
+                  setCompanySavedFeedback(false);
+                }}
+                label="Logo da empresa"
+              />
 
               <div className="space-y-3">
                 <div>
@@ -1173,6 +1224,10 @@ export function ProfileSettingsSheet({
           </button>
         </div>
       </div>
+      <PlansComparisonModal
+        open={plansModalOpen}
+        onClose={() => setPlansModalOpen(false)}
+      />
     </BottomSheet>
   );
 }

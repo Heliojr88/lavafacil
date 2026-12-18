@@ -6,10 +6,16 @@ export type EmpresaStatus = 'aguardando_aprovacao' | 'ativo' | 'bloqueado';
 
 export type EmpresaPlan = 'patio_organizado' | 'gestao_total';
 
+export type PlanTierId = 'basico' | 'intermediario' | 'completo';
+
+export type BillingCycle = 'mensal' | 'anual';
+
 export interface EmpresaPaymentRecord {
   id: string;
   paidAt: string;
   plan: EmpresaPlan;
+  planTier?: PlanTierId;
+  billingCycle?: BillingCycle;
   amount: number;
   daysAdded: number;
   newDueDate: string;
@@ -64,6 +70,8 @@ export interface AssinaturaHistoricoItem {
   metodo: AssinaturaMetodo;
   idExterno?: string;
   plano: EmpresaPlan;
+  planTier?: PlanTierId;
+  billingCycle?: BillingCycle;
   observacao?: string;
   registradoPor?: string;
 }
@@ -105,6 +113,9 @@ export interface WhatsAppLeadRecord {
   whatsapp: string;
   email: string;
   plano: EmpresaPlan;
+  planTier?: PlanTierId;
+  billingCycle?: BillingCycle;
+  wantsFreeTrial?: boolean;
   aceitouTermosPrivacidade: boolean;
   dataAceite: string;
   origem: 'whatsapp_landing';
@@ -160,6 +171,11 @@ export interface ShopSettings {
   neighborhood?: string;
   city?: string;
   state?: string;
+  logoDataUrl?: string;
+  planTier?: PlanTierId;
+  billingCycle?: BillingCycle;
+  isTrial?: boolean;
+  trialEndsAt?: string;
 }
 
 export interface PaymentFeesConfig {

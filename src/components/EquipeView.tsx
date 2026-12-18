@@ -8,6 +8,7 @@ import {
   Edit3,
   ExternalLink,
   KeyRound,
+  Layers,
   Lock,
   MessageCircle,
   Phone,
@@ -15,11 +16,13 @@ import {
   Trash2,
   Unlock,
   User,
+  Users,
 } from 'lucide-react';
 import { useLavaFacil } from '../context/LavaFacilContext';
 import { formatCurrencyBRL, formatPhoneDisplay } from '../data/fipeCatalog';
-import { StaffMember, StaffRole } from '../types/lavafacil';
+import { PlanTierId, StaffMember, StaffRole } from '../types/lavafacil';
 import { normalizeUsername } from '../utils/auth';
+import { TIER_CATALOG } from '../utils/plans';
 import {
   buildWhatsAppSendUrl,
   isFrenteDeCaixaStaffMember,
@@ -27,6 +30,7 @@ import {
   normalizeWhatsappLocalDigits,
 } from '../utils/roles';
 import { BottomSheet } from './BottomSheet';
+import { PlansComparisonModal } from './PlansComparisonModal';
 
 type StaffWhatsAppIntentId =
   | 'acesso_login'
@@ -365,6 +369,9 @@ export function EquipeView() {
   const {
     state,
     isAdmin,
+    currentPlanTier,
+    planCapabilities,
+    activeUsersCount,
     firebaseConfigured,
     addStaffMember,
     updateStaffMember,
@@ -376,6 +383,13 @@ export function EquipeView() {
   } = useLavaFacil();
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [plansModalOpen, setPlansModalOpen] = useState(false);
+  const [plansInitialTier, setPlansInitialTier] = useState<PlanTierId | undefined>(
+    undefined
+  );
+  const [plansHighlightFeature, setPlansHighlightFeature] = useState<
+    string | undefined
+  >(undefined);
   const [editingMember, setEditingMember] = useState<StaffMember | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -659,6 +673,15 @@ export function EquipeView() {
     }
   };
 
+  const openPlansComparison = (tier?: PlanTierId, feature?: string) => {
+    setPlansInitialTier(tier);
+    setPlansHighlightFeature(feature);
+    setPlansModalOpen(true);
+  };
+
+  const quotaLimit = planCapabilities.maxActiveUsers;
+  const isQuotaReached = quotaLimit !== null && activeUsersCount >= quotaLimit;
+
   if (!isAdmin) return null;
 
   return (
@@ -669,23 +692,70 @@ export function EquipeView() {
             Equipe do Lava-Jato
           </h2>
           <p className="text-sm text-muted-foreground">
-            {isAdmin
-              ? 'Gerencie funções, acessos ao sistema e comissões'
-              : 'Quem está trabalhando hoje no pátio'}
+            Gerencie funções, acessos ao sistema e comissões
           </p>
         </div>
 
-        {isAdmin && (
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={openCreateSheet}
-            className="btn-electric flex min-h-[46px] items-center gap-1.5 rounded-xl px-4 text-sm whitespace-nowrap"
+            onClick={() => openPlansComparison()}
+            className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-colors ${
+              isQuotaReached
+                ? 'border-amber-500/45 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:text-accent'
+                : 'border-border bg-surface/80 text-foreground hover:border-primary/40'
+            }`}
           >
-            <Plus className="h-4 w-4" />
-            <span>Novo Funcionário</span>
+            <Users className="h-4 w-4 text-primary" />
+            <span className="font-kpi tabular-nums">
+              {activeUsersCount} de {quotaLimit ?? 'Ilimitado'} usuários
+            </span>
+            <span className="text-muted-foreground">
+              · Plano {TIER_CATALOG[currentPlanTier].title}
+            </span>
           </button>
-        )}
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={openCreateSheet}
+              className="btn-electric flex min-h-[46px] items-center gap-1.5 rounded-xl px-4 text-sm whitespace-nowrap"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Novo Funcionário</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {isQuotaReached && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs">
+          <div className="flex items-center gap-2.5 text-foreground">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-accent" />
+            <span>
+              Limite de usuários ativos do plano{' '}
+              <strong>{TIER_CATALOG[currentPlanTier].title}</strong> atingido (
+              <strong className="font-kpi tabular-nums">
+                {activeUsersCount}/{quotaLimit}
+              </strong>
+              ). Os acessos atuais continuam funcionando normalmente.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              openPlansComparison(
+                currentPlanTier === 'basico' ? 'intermediario' : 'completo',
+                'Ampliação de Limite de Usuários'
+              )
+            }
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-accent px-3 text-xs font-extrabold text-slate-950 transition-opacity hover:opacity-90"
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>Ampliar limite</span>
+          </button>
+        </div>
+      )}
 
       {/* Staff cards */}
       <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
@@ -979,6 +1049,27 @@ export function EquipeView() {
               </div>
             )}
 
+            {!editingMember && isQuotaReached && accessEnabled && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/12 px-3.5 py-2.5 text-xs text-foreground">
+                <span>
+                  O plano <strong>{TIER_CATALOG[currentPlanTier].title}</strong> permite até{' '}
+                  <strong className="font-kpi tabular-nums">{quotaLimit}</strong> usuários ativos. Faça upgrade para liberar mais vagas (ou desmarque &quot;Acesso liberado&quot;).
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openPlansComparison(
+                      currentPlanTier === 'basico' ? 'intermediario' : 'completo',
+                      'Mais Usuários Ativos na Equipe'
+                    )
+                  }
+                  className="min-h-[32px] rounded-lg bg-accent px-2.5 text-[11px] font-extrabold text-slate-950"
+                >
+                  Comparar planos
+                </button>
+              </div>
+            )}
+
             <div>
               <label className="mb-1.5 block text-sm font-semibold text-foreground">
                 Nome completo *
@@ -1006,36 +1097,61 @@ export function EquipeView() {
                     'Recepcionista',
                     'Atendimento / Caixa',
                   ] as StaffRole[]
-                ).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => {
-                      setRole(r);
-                      if (!editingMember) {
-                        if (r === 'Recepcionista') {
-                          setPerfil('recepcionista');
-                          setCommissionPct('0');
-                        } else if (r === 'Atendimento / Caixa') {
-                          setPerfil('caixa');
-                          setCommissionPct('0');
-                        } else {
-                          setPerfil('funcionario');
-                          if (commissionPct === '0') {
-                            setCommissionPct('15');
+                ).map((r) => {
+                  const isLockedRole =
+                    (r === 'Recepcionista' &&
+                      !planCapabilities.allowRecepcionista &&
+                      editingMember?.perfil !== 'recepcionista') ||
+                    (r === 'Atendimento / Caixa' &&
+                      !planCapabilities.allowCaixa &&
+                      editingMember?.perfil !== 'caixa');
+                  return (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => {
+                        if (isLockedRole) {
+                          const reqTier: PlanTierId =
+                            r === 'Recepcionista' ? 'completo' : 'intermediario';
+                          openPlansComparison(reqTier, `Perfil ${r}`);
+                          return;
+                        }
+                        setRole(r);
+                        if (!editingMember) {
+                          if (r === 'Recepcionista') {
+                            setPerfil('recepcionista');
+                            setCommissionPct('0');
+                          } else if (r === 'Atendimento / Caixa') {
+                            setPerfil('caixa');
+                            setCommissionPct('0');
+                          } else {
+                            setPerfil('funcionario');
+                            if (commissionPct === '0') {
+                              setCommissionPct('15');
+                            }
                           }
                         }
-                      }
-                    }}
-                    className={`min-h-[46px] rounded-xl border px-2 text-xs font-bold transition-colors ${
-                      role === r
-                        ? 'border-primary bg-primary text-white dark:text-slate-950'
-                        : 'border-border bg-background/60 text-foreground hover:border-primary/40'
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
+                      }}
+                      className={`flex min-h-[46px] flex-col items-center justify-center rounded-xl border px-2 py-1 text-xs font-bold transition-colors ${
+                        role === r
+                          ? 'border-primary bg-primary text-white dark:text-slate-950'
+                          : isLockedRole
+                          ? 'border-border bg-background/35 text-muted-foreground opacity-85 hover:border-accent/50'
+                          : 'border-border bg-background/60 text-foreground hover:border-primary/40'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        {isLockedRole && <Lock className="h-3 w-3 text-accent" />}
+                        <span>{r}</span>
+                      </span>
+                      {isLockedRole && (
+                        <span className="mt-0.5 text-[9px] font-extrabold text-amber-700 dark:text-accent">
+                          {r === 'Recepcionista' ? 'Plano Completo' : 'Intermediário+'}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1067,29 +1183,59 @@ export function EquipeView() {
                       hint: 'Acesso completo',
                     },
                   ]
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setPerfil(opt.id)}
-                    className={`flex min-h-[58px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition-colors ${
-                      perfil === opt.id
-                        ? 'border-emerald-500 bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950'
-                        : 'border-border bg-background/60 text-foreground hover:border-primary/40'
-                    }`}
-                  >
-                    <span className="text-xs font-bold">{opt.label}</span>
-                    <span
-                      className={`mt-0.5 text-[10px] leading-tight ${
+                ).map((opt) => {
+                  const isLockedPerfil =
+                    (opt.id === 'recepcionista' &&
+                      !planCapabilities.allowRecepcionista &&
+                      editingMember?.perfil !== 'recepcionista') ||
+                    (opt.id === 'caixa' &&
+                      !planCapabilities.allowCaixa &&
+                      editingMember?.perfil !== 'caixa');
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        if (isLockedPerfil) {
+                          const reqTier: PlanTierId =
+                            opt.id === 'recepcionista'
+                              ? 'completo'
+                              : 'intermediario';
+                          openPlansComparison(reqTier, `Perfil ${opt.label}`);
+                          return;
+                        }
+                        setPerfil(opt.id);
+                      }}
+                      className={`flex min-h-[58px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition-colors ${
                         perfil === opt.id
-                          ? 'text-emerald-100 dark:text-slate-900'
-                          : 'text-muted-foreground'
+                          ? 'border-emerald-500 bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950'
+                          : isLockedPerfil
+                          ? 'border-border bg-background/35 text-muted-foreground opacity-85 hover:border-accent/50'
+                          : 'border-border bg-background/60 text-foreground hover:border-primary/40'
                       }`}
                     >
-                      {opt.hint}
-                    </span>
-                  </button>
-                ))}
+                      <span className="inline-flex items-center gap-1 text-xs font-bold">
+                        {isLockedPerfil && <Lock className="h-3 w-3 text-accent" />}
+                        <span>{opt.label}</span>
+                      </span>
+                      <span
+                        className={`mt-0.5 text-[10px] leading-tight ${
+                          perfil === opt.id
+                            ? 'text-emerald-100 dark:text-slate-900'
+                            : isLockedPerfil
+                            ? 'font-bold text-amber-700 dark:text-accent'
+                            : 'text-muted-foreground'
+                        }`}
+                      >
+                        {isLockedPerfil
+                          ? opt.id === 'recepcionista'
+                            ? 'Plano Completo'
+                            : 'Intermediário+'
+                          : opt.hint}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1514,6 +1660,13 @@ export function EquipeView() {
           )}
         </BottomSheet>
       )}
+
+      <PlansComparisonModal
+        open={plansModalOpen}
+        onClose={() => setPlansModalOpen(false)}
+        initialTier={plansInitialTier}
+        highlightFeature={plansHighlightFeature}
+      />
     </div>
   );
 }
