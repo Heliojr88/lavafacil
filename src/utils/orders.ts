@@ -110,3 +110,63 @@ export function translateOrderWriteError(error: unknown): string {
   }
   return 'Não foi possível salvar a ordem de serviço na nuvem. Tente novamente.';
 }
+
+export type OrderStatusLike = {
+  status?: string;
+  plate?: string;
+  empresaId?: string;
+  createdAt?: string;
+};
+
+export function isOrderActive(order?: OrderStatusLike | null): boolean {
+  if (!order?.status) return false;
+  return (
+    order.status === 'Aguardando' ||
+    order.status === 'Lavando' ||
+    order.status === 'Pronto'
+  );
+}
+
+export function isOrderTerminal(order?: OrderStatusLike | null): boolean {
+  if (!order?.status) return false;
+  return (
+    order.status === 'Concluído' ||
+    order.status === 'Cancelado' ||
+    order.status === 'Estornado'
+  );
+}
+
+export function findActiveOrderByPlate<T extends OrderStatusLike>(
+  orders: T[],
+  plate: string | undefined | null,
+  empresaId?: string | null
+): T | undefined {
+  const cleanPlate = String(plate || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  if (!cleanPlate) return undefined;
+
+  return orders.find((order) => {
+    if (!isOrderActive(order)) return false;
+    if (empresaId && order.empresaId && order.empresaId !== empresaId) {
+      return false;
+    }
+    const orderPlate = String(order.plate || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    return orderPlate === cleanPlate;
+  });
+}
+
+export function formatOrderDateTimeBR(iso?: string | null): string {
+  if (!iso) return '—';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '—';
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const yyyy = dt.getFullYear();
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const min = String(dt.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} · ${hh}:${min}`;
+}
+

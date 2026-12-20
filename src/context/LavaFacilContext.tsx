@@ -96,6 +96,9 @@ import {
 } from '../utils/roles';
 import {
   buildNormalizedOrderServiceAndNotes,
+  findActiveOrderByPlate,
+  formatOrderDateTimeBR,
+  isOrderTerminal,
   sanitizeFirestoreId,
   translateOrderWriteError,
 } from '../utils/orders';
@@ -303,6 +306,7 @@ interface RegisterAndWashPayload {
     commissionPercent: number;
     notes?: string;
   };
+  allowDuplicateOrder?: boolean;
 }
 
 interface CompleteOrderPayload {
@@ -481,7 +485,12 @@ interface LavaFacilContextValue {
   }) => Promise<{ ok: boolean; error?: string; updatedPlate?: string }>;
   registerAndStartWash: (
     payload: RegisterAndWashPayload
-  ) => Promise<{ ok: boolean; order?: WashOrder; error?: string }>;
+  ) => Promise<{
+    ok: boolean;
+    order?: WashOrder;
+    duplicateOrder?: WashOrder;
+    error?: string;
+  }>;
   startWashForExistingVehicle: (params: {
     vehicleId: string;
     serviceType: ServiceType;
@@ -489,7 +498,13 @@ interface LavaFacilContextValue {
     staffId?: string;
     commissionPercent: number;
     notes?: string;
-  }) => Promise<{ ok: boolean; order?: WashOrder; error?: string }>;
+    allowDuplicateOrder?: boolean;
+  }) => Promise<{
+    ok: boolean;
+    order?: WashOrder;
+    duplicateOrder?: WashOrder;
+    error?: string;
+  }>;
   advanceOrderStatus: (orderId: string, nextStatus: WashStatus) => Promise<void>;
   assignOrderStaff: (
     orderId: string,
@@ -892,6 +907,11 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
   const startUserListenersRef = useRef<
     ((fbUser: User, perfilDoc: UsuarioPerfilDoc, initialEmpresa?: EmpresaRecord | null) => void) | null
   >(null);
+  const inFlightCreatePlateKeysRef = useRef<Set<string>>(new Set());
+  const inFlightCompleteOrderIdsRef = useRef<Set<string>>(new Set());
+  const recentOrderCommitsRef = useRef<
+    Map<string, { order: WashOrder; expiresAt: number }>
+  >(new Map());
 
   const showToast = useCallback(
     (text: string, tone: ToastMessage['tone'] = 'success') => {
@@ -1131,7 +1151,57 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           {
             onPatchState: (updater) => {
               if (!cancelled) {
-                setState(updater);
+                setState((prev) => {
+                  const next = updater(prev);
+                  const guards = recentOrderCommitsRef.current;
+                  if (guards.size === 0 || next.orders === prev.orders) {
+                    return next;
+                  }
+                  const nowTs = Date.now();
+                  for (const [id, entry] of guards.entries()) {
+                    if (entry.expiresAt <= nowTs) {
+                      guards.delete(id);
+                    }
+                  }
+                  if (guards.size === 0) return next;
+
+                  let patched = false;
+                  const seenIds = new Set<string>();
+                  const mergedOrders = next.orders.map((ord) => {
+                    seenIds.add(ord.id);
+                    const guard = guards.get(ord.id);
+                    if (!guard) return ord;
+                    const incomingVer = ord.version ?? 1;
+                    const guardedVer = guard.order.version ?? 1;
+                    const incomingMatchesOrNewer =
+                      incomingVer > guardedVer ||
+                      (incomingVer === guardedVer &&
+                        ord.status === guard.order.status) ||
+                      (isOrderTerminal(ord) && !isOrderTerminal(guard.order));
+                    if (incomingMatchesOrNewer) {
+                      guards.delete(ord.id);
+                      return ord;
+                    }
+                    patched = true;
+                    return guard.order;
+                  });
+                  for (const [id, guard] of guards.entries()) {
+                    if (
+                      !seenIds.has(id) &&
+                      guard.order.empresaId === next.empresaId
+                    ) {
+                      patched = true;
+                      mergedOrders.unshift(guard.order);
+                    }
+                  }
+                  if (!patched) return next;
+                  mergedOrders.sort(
+                    (a, b) =>
+                      new Date(b.createdAt).getTime() -
+                      new Date(a.createdAt).getTime()
+                  );
+                  return { ...next, orders: mergedOrders };
+                });
               }
             },
             onInitialReady: () => {
@@ -4242,6 +4312,50 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           (targetOrder.notes || undefined) !== cleanNotes
       );
 
+      const prevCustomer = state.customers.find(
+        (c) => c.id === updatedCustomer.id
+      );
+      const prevVehicle = existingVehicle;
+      const openOrdersForVehicle = state.orders.filter(
+        (o) =>
+          o.vehicleId === updatedVehicle.id &&
+          o.status !== 'Concluído' &&
+          o.status !== 'Estornado' &&
+          o.status !== 'Cancelado'
+      );
+      const affectedOrderSnapshots = new Map<string, WashOrder>();
+      for (const ord of openOrdersForVehicle) {
+        affectedOrderSnapshots.set(ord.id, ord);
+      }
+      if (targetOrder) {
+        affectedOrderSnapshots.set(targetOrder.id, targetOrder);
+      }
+
+      const rollbackCustomerVehicle = (
+        overrides?: Map<string, WashOrder>
+      ) => {
+        setState((prev) => ({
+          ...prev,
+          customers: prevCustomer
+            ? prev.customers.map((c) =>
+                c.id === updatedCustomer.id ? prevCustomer : c
+              )
+            : prev.customers.filter((c) => c.id !== updatedCustomer.id),
+          vehicles: prev.vehicles.map((v) =>
+            v.id === prevVehicle.id ? prevVehicle : v
+          ),
+          orders: prev.orders.map((o) => {
+            if (overrides?.has(o.id)) {
+              return overrides.get(o.id)!;
+            }
+            if (affectedOrderSnapshots.has(o.id)) {
+              return affectedOrderSnapshots.get(o.id)!;
+            }
+            return o;
+          }),
+        }));
+      };
+
       setState((prev) => {
         const customerExists = prev.customers.some(
           (c) => c.id === updatedCustomer.id
@@ -4283,51 +4397,83 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       });
 
       if (isFirebaseConfigured) {
-        await saveClienteVeiculoToFirestore(
-          updatedVehicle,
-          updatedCustomer,
-          currentEmpresaId
-        );
-
-        // Na regra do Firestore, apenas Admin pode alterar `plate` em atendimentos;
-        // Recepcionista atualiza `clientes_veiculos` (permitido) e pode atualizar `notes` do atendimento aberto.
-        if (plateChanged && isAdmin) {
-          const openOrdersForVehicle = state.orders.filter(
-            (o) =>
-              o.vehicleId === updatedVehicle.id &&
-              o.status !== 'Concluído' &&
-              o.status !== 'Estornado' &&
-              o.status !== 'Cancelado'
+        try {
+          await saveClienteVeiculoToFirestore(
+            updatedVehicle,
+            updatedCustomer,
+            currentEmpresaId
           );
-          for (const ord of openOrdersForVehicle) {
-            const isTargetOrder = Boolean(
-              targetOrder && ord.id === targetOrder.id
-            );
-            await updateAtendimentoTransactional({
-              orderId: ord.id,
+
+          // Na regra do Firestore, apenas Admin pode alterar `plate` em atendimentos;
+          // Recepcionista atualiza `clientes_veiculos` (permitido) e pode atualizar `notes` do atendimento aberto.
+          if (plateChanged && isAdmin) {
+            for (const ord of openOrdersForVehicle) {
+              const isTargetOrder = Boolean(
+                targetOrder && ord.id === targetOrder.id
+              );
+              const res = await updateAtendimentoTransactional({
+                orderId: ord.id,
+                empresaId: currentEmpresaId,
+                expectedVersion: ord.version ?? 1,
+                requireNonTerminal: true,
+                updater: (cur) => ({
+                  ...cur,
+                  plate: cleanPlate,
+                  ...(isTargetOrder && notesChanged ? { notes: cleanNotes } : {}),
+                  updatedByName: actorName,
+                }),
+              });
+              if (!res.ok) {
+                const overrides = new Map<string, WashOrder>();
+                if (res.latestOrder) {
+                  overrides.set(ord.id, res.latestOrder);
+                }
+                setState((prev) => ({
+                  ...prev,
+                  orders: prev.orders.map((o) =>
+                    o.id === ord.id ? overrides.get(o.id) || ord : o
+                  ),
+                }));
+                const msg =
+                  res.error ||
+                  'Não foi possível atualizar a placa no atendimento aberto.';
+                showToast(msg, 'warning');
+                return { ok: false, error: msg };
+              }
+            }
+          } else if (notesChanged && targetOrder) {
+            const res = await updateAtendimentoTransactional({
+              orderId: targetOrder.id,
               empresaId: currentEmpresaId,
-              expectedVersion: ord.version ?? 1,
+              expectedVersion: targetOrder.version ?? 1,
               requireNonTerminal: true,
               updater: (cur) => ({
                 ...cur,
-                plate: cleanPlate,
-                ...(isTargetOrder && notesChanged ? { notes: cleanNotes } : {}),
+                notes: cleanNotes,
                 updatedByName: actorName,
               }),
             });
+            if (!res.ok) {
+              setState((prev) => ({
+                ...prev,
+                orders: prev.orders.map((o) =>
+                  o.id === targetOrder.id
+                    ? res.latestOrder || targetOrder
+                    : o
+                ),
+              }));
+              const msg =
+                res.error ||
+                'Não foi possível atualizar as observações do atendimento.';
+              showToast(msg, 'warning');
+              return { ok: false, error: msg };
+            }
           }
-        } else if (notesChanged && targetOrder) {
-          await updateAtendimentoTransactional({
-            orderId: targetOrder.id,
-            empresaId: currentEmpresaId,
-            expectedVersion: targetOrder.version ?? 1,
-            requireNonTerminal: true,
-            updater: (cur) => ({
-              ...cur,
-              notes: cleanNotes,
-              updatedByName: actorName,
-            }),
-          });
+        } catch (err) {
+          rollbackCustomerVehicle();
+          const msg = translateOrderWriteError(err);
+          showToast(msg, 'warning');
+          return { ok: false, error: msg };
         }
       }
 
@@ -4350,7 +4496,12 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
   const registerAndStartWash = useCallback(
     async (
       payload: RegisterAndWashPayload
-    ): Promise<{ ok: boolean; order?: WashOrder; error?: string }> => {
+    ): Promise<{
+      ok: boolean;
+      order?: WashOrder;
+      duplicateOrder?: WashOrder;
+      error?: string;
+    }> => {
       if (
         mustChangePassword ||
         !roleCapabilities.canOpenOrders ||
@@ -4397,110 +4548,170 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: msg };
       }
 
-      const now = new Date().toISOString();
-      const baseTs = Date.now();
-      const customerId = `cli-${baseTs}`;
-      const vehicleId = `veh-${baseTs + 1}`;
-      const orderId = `ord-${baseTs + 2}`;
-      const actorName =
-        (currentUser?.name || 'Equipe').trim().slice(0, 120) || 'Equipe';
-      const normalizedService = buildNormalizedOrderServiceAndNotes({
-        rawServiceType: payload.service.serviceType,
-        existingNotes: payload.service.notes,
-      });
-      const safePrice = Math.max(
-        0,
-        Math.round((Number(payload.service.price) || 0) * 100) / 100
+      const existingActive = findActiveOrderByPlate(
+        state.orders,
+        plateClean,
+        currentEmpresaId
       );
-      const safeCommission = Math.min(
-        100,
-        Math.max(0, Number(payload.service.commissionPercent) || 0)
-      );
-      const safeStaffId = sanitizeFirestoreId(payload.service.staffId);
-
-      const newCustomer: Customer = {
-        id: customerId,
-        empresaId: currentEmpresaId,
-        name: customerName,
-        phone: payload.customer.phone.trim().slice(0, 40),
-        cpf: (payload.customer.cpf.trim() || 'Não informado').slice(0, 32),
-        email: (payload.customer.email.trim() || 'Não informado').slice(0, 140),
-        createdAt: now,
-      };
-
-      const newVehicle: Vehicle = {
-        id: vehicleId,
-        empresaId: currentEmpresaId,
-        plate: plateClean,
-        customerId,
-        model: vehicleModel,
-        color: payload.vehicle.color.trim().slice(0, 60) || 'Não informada',
-        fipeValue: Math.max(0, Number(payload.vehicle.fipeValue) || 0),
-        fipeCode: payload.vehicle.fipeCode,
-        fipeReference: payload.vehicle.fipeReference || 'Dezembro / 2026',
-      };
-
-      const newOrder: WashOrder = {
-        id: orderId,
-        empresaId: currentEmpresaId,
-        plate: plateClean,
-        vehicleId,
-        customerId,
-        serviceType: normalizedService.serviceType,
-        price: safePrice,
-        status: 'Aguardando',
-        staffId: safeStaffId,
-        commissionPercent: safeCommission,
-        commissionPaid: false,
-        version: 1,
-        updatedAt: now,
-        updatedByName: actorName,
-        notes: normalizedService.notes,
-        createdAt: now,
-        statusChangedAt: now,
-        createdByName: actorName,
-      };
-
-      setState((prev) => ({
-        ...prev,
-        customers: [newCustomer, ...prev.customers],
-        vehicles: [newVehicle, ...prev.vehicles],
-        orders: [newOrder, ...prev.orders],
-      }));
-
-      if (isFirebaseConfigured) {
-        try {
-          await saveClienteVeiculoToFirestore(
-            newVehicle,
-            newCustomer,
-            currentEmpresaId
-          );
-          await saveAtendimentoToFirestore(newOrder, currentEmpresaId);
-        } catch (err) {
-          setState((prev) => ({
-            ...prev,
-            customers: prev.customers.filter((c) => c.id !== newCustomer.id),
-            vehicles: prev.vehicles.filter((v) => v.id !== newVehicle.id),
-            orders: prev.orders.filter((o) => o.id !== newOrder.id),
-          }));
-          const msg = translateOrderWriteError(err);
+      if (existingActive) {
+        const canBypassDuplicate =
+          isAdmin && !mustChangePassword && Boolean(payload.allowDuplicateOrder);
+        if (!canBypassDuplicate) {
+          const msg = `Já existe uma OS ativa (${existingActive.status}) para ${formatPlateDisplay(
+            plateClean
+          )} desde ${formatOrderDateTimeBR(
+            existingActive.createdAt
+          )}. Conclua, cancele ou adicione serviços na OS em andamento.`;
           showToast(msg, 'warning');
-          return { ok: false, error: msg };
+          return { ok: false, duplicateOrder: existingActive, error: msg };
         }
       }
 
-      showToast(
-        `${formatPlateDisplay(plateClean)} cadastrado e na fila (${normalizedService.serviceType})!`
-      );
-      return { ok: true, order: newOrder };
+      const idempotencyKey = `${currentEmpresaId}::${plateClean}`;
+      if (inFlightCreatePlateKeysRef.current.has(idempotencyKey)) {
+        const msg =
+          'Já existe uma abertura em andamento para esta placa. Aguarde a confirmação.';
+        return { ok: false, error: msg };
+      }
+      inFlightCreatePlateKeysRef.current.add(idempotencyKey);
+
+      try {
+        const now = new Date().toISOString();
+        const baseTs = Date.now();
+        const existingVehicle = state.vehicles.find(
+          (v) =>
+            normalizePlate(v.plate) === plateClean &&
+            (!v.empresaId || v.empresaId === currentEmpresaId)
+        );
+        const existingCustomer = existingVehicle
+          ? state.customers.find((c) => c.id === existingVehicle.customerId)
+          : undefined;
+
+        const customerId = existingCustomer?.id || existingVehicle?.customerId || `cli-${baseTs}`;
+        const vehicleId = existingVehicle?.id || `veh-${baseTs + 1}`;
+        const orderId = `ord-${baseTs + 2}`;
+        const actorName =
+          (currentUser?.name || 'Equipe').trim().slice(0, 120) || 'Equipe';
+        const normalizedService = buildNormalizedOrderServiceAndNotes({
+          rawServiceType: payload.service.serviceType,
+          existingNotes: payload.service.notes,
+        });
+        const safePrice = Math.max(
+          0,
+          Math.round((Number(payload.service.price) || 0) * 100) / 100
+        );
+        const safeCommission = Math.min(
+          100,
+          Math.max(0, Number(payload.service.commissionPercent) || 0)
+        );
+        const safeStaffId = sanitizeFirestoreId(payload.service.staffId);
+
+        const targetCustomer: Customer = existingCustomer || {
+          id: customerId,
+          empresaId: currentEmpresaId,
+          name: customerName,
+          phone: payload.customer.phone.trim().slice(0, 40),
+          cpf: (payload.customer.cpf.trim() || 'Não informado').slice(0, 32),
+          email: (payload.customer.email.trim() || 'Não informado').slice(0, 140),
+          createdAt: now,
+        };
+
+        const targetVehicle: Vehicle = existingVehicle || {
+          id: vehicleId,
+          empresaId: currentEmpresaId,
+          plate: plateClean,
+          customerId,
+          model: vehicleModel,
+          color: payload.vehicle.color.trim().slice(0, 60) || 'Não informada',
+          fipeValue: Math.max(0, Number(payload.vehicle.fipeValue) || 0),
+          fipeCode: payload.vehicle.fipeCode,
+          fipeReference: payload.vehicle.fipeReference || 'Dezembro / 2026',
+        };
+
+        const newOrder: WashOrder = {
+          id: orderId,
+          empresaId: currentEmpresaId,
+          plate: plateClean,
+          vehicleId,
+          customerId,
+          serviceType: normalizedService.serviceType,
+          price: safePrice,
+          status: 'Aguardando',
+          staffId: safeStaffId,
+          commissionPercent: safeCommission,
+          commissionPaid: false,
+          version: 1,
+          updatedAt: now,
+          updatedByName: actorName,
+          notes: normalizedService.notes,
+          createdAt: now,
+          statusChangedAt: now,
+          createdByName: actorName,
+        };
+
+        if (isFirebaseConfigured) {
+          try {
+            if (!existingVehicle) {
+              await saveClienteVeiculoToFirestore(
+                targetVehicle,
+                targetCustomer,
+                currentEmpresaId
+              );
+            }
+            await saveAtendimentoToFirestore(newOrder, currentEmpresaId);
+          } catch (err) {
+            const msg = translateOrderWriteError(err);
+            showToast(msg, 'warning');
+            return { ok: false, error: msg };
+          }
+        }
+
+        recentOrderCommitsRef.current.set(newOrder.id, {
+          order: newOrder,
+          expiresAt: Date.now() + 15000,
+        });
+
+        setState((prev) => ({
+          ...prev,
+          customers: existingCustomer
+            ? prev.customers
+            : [
+                targetCustomer,
+                ...prev.customers.filter((c) => c.id !== targetCustomer.id),
+              ],
+          vehicles: existingVehicle
+            ? prev.vehicles
+            : [
+                targetVehicle,
+                ...prev.vehicles.filter((v) => v.id !== targetVehicle.id),
+              ],
+          orders: [
+            newOrder,
+            ...prev.orders.filter((o) => o.id !== newOrder.id),
+          ],
+        }));
+
+        showToast(
+          existingVehicle
+            ? `Nova OS aberta para ${formatPlateDisplay(plateClean)} (${normalizedService.serviceType})!`
+            : `${formatPlateDisplay(plateClean)} cadastrado e na fila (${normalizedService.serviceType})!`
+        );
+        return { ok: true, order: newOrder };
+      } finally {
+        inFlightCreatePlateKeysRef.current.delete(idempotencyKey);
+      }
     },
     [
       mustChangePassword,
       roleCapabilities.canOpenOrders,
+      isAdmin,
       currentUser?.name,
       currentEmpresaId,
       isSuperAdmin,
       activeEmpresa,
+      state.orders,
+      state.vehicles,
+      state.customers,
       showToast,
     ]
   );
@@ -4513,7 +4724,13 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       staffId?: string;
       commissionPercent: number;
       notes?: string;
-    }): Promise<{ ok: boolean; order?: WashOrder; error?: string }> => {
+      allowDuplicateOrder?: boolean;
+    }): Promise<{
+      ok: boolean;
+      order?: WashOrder;
+      duplicateOrder?: WashOrder;
+      error?: string;
+    }> => {
       if (
         mustChangePassword ||
         !roleCapabilities.canOpenOrders ||
@@ -4552,78 +4769,116 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: msg };
       }
 
-      const now = new Date().toISOString();
-      const actorName =
-        (currentUser?.name || 'Equipe').trim().slice(0, 120) || 'Equipe';
-      const normalizedService = buildNormalizedOrderServiceAndNotes({
-        rawServiceType: params.serviceType,
-        existingNotes: params.notes,
-      });
-      const safePrice = Math.max(
-        0,
-        Math.round((Number(params.price) || 0) * 100) / 100
-      );
-      const safeCommission = Math.min(
-        100,
-        Math.max(0, Number(params.commissionPercent) || 0)
-      );
-      const safeStaffId = sanitizeFirestoreId(params.staffId);
       const plateClean =
         normalizePlate(vehicle.plate) ||
         vehicle.plate.trim().toUpperCase().slice(0, 16);
 
-      const newOrder: WashOrder = {
-        id: `ord-${Date.now()}`,
-        empresaId: currentEmpresaId,
-        plate: plateClean,
-        vehicleId: vehicle.id,
-        customerId: vehicle.customerId,
-        serviceType: normalizedService.serviceType,
-        price: safePrice,
-        status: 'Aguardando',
-        staffId: safeStaffId,
-        commissionPercent: safeCommission,
-        commissionPaid: false,
-        version: 1,
-        updatedAt: now,
-        updatedByName: actorName,
-        notes: normalizedService.notes,
-        createdAt: now,
-        statusChangedAt: now,
-        createdByName: actorName,
-      };
-
-      setState((prev) => ({
-        ...prev,
-        orders: [newOrder, ...prev.orders],
-      }));
-
-      if (isFirebaseConfigured) {
-        try {
-          await saveAtendimentoToFirestore(newOrder, currentEmpresaId);
-        } catch (err) {
-          setState((prev) => ({
-            ...prev,
-            orders: prev.orders.filter((o) => o.id !== newOrder.id),
-          }));
-          const msg = translateOrderWriteError(err);
+      const existingActive = findActiveOrderByPlate(
+        state.orders,
+        plateClean,
+        currentEmpresaId
+      );
+      if (existingActive) {
+        const canBypassDuplicate =
+          isAdmin && !mustChangePassword && Boolean(params.allowDuplicateOrder);
+        if (!canBypassDuplicate) {
+          const msg = `Já existe uma OS ativa (${existingActive.status}) para ${formatPlateDisplay(
+            plateClean
+          )} desde ${formatOrderDateTimeBR(
+            existingActive.createdAt
+          )}. Adicione serviços nela ou conclua/cancele antes de abrir outra.`;
           showToast(msg, 'warning');
-          return { ok: false, error: msg };
+          return { ok: false, duplicateOrder: existingActive, error: msg };
         }
       }
 
-      showToast(
-        `Novo serviço iniciado para ${formatPlateDisplay(vehicle.plate)}!`
-      );
-      return { ok: true, order: newOrder };
+      const idempotencyKey = `${currentEmpresaId}::${plateClean}`;
+      if (inFlightCreatePlateKeysRef.current.has(idempotencyKey)) {
+        const msg =
+          'Já existe uma abertura em andamento para esta placa. Aguarde a confirmação.';
+        return { ok: false, error: msg };
+      }
+      inFlightCreatePlateKeysRef.current.add(idempotencyKey);
+
+      try {
+        const now = new Date().toISOString();
+        const actorName =
+          (currentUser?.name || 'Equipe').trim().slice(0, 120) || 'Equipe';
+        const normalizedService = buildNormalizedOrderServiceAndNotes({
+          rawServiceType: params.serviceType,
+          existingNotes: params.notes,
+        });
+        const safePrice = Math.max(
+          0,
+          Math.round((Number(params.price) || 0) * 100) / 100
+        );
+        const safeCommission = Math.min(
+          100,
+          Math.max(0, Number(params.commissionPercent) || 0)
+        );
+        const safeStaffId = sanitizeFirestoreId(params.staffId);
+
+        const newOrder: WashOrder = {
+          id: `ord-${Date.now()}`,
+          empresaId: currentEmpresaId,
+          plate: plateClean,
+          vehicleId: vehicle.id,
+          customerId: vehicle.customerId,
+          serviceType: normalizedService.serviceType,
+          price: safePrice,
+          status: 'Aguardando',
+          staffId: safeStaffId,
+          commissionPercent: safeCommission,
+          commissionPaid: false,
+          version: 1,
+          updatedAt: now,
+          updatedByName: actorName,
+          notes: normalizedService.notes,
+          createdAt: now,
+          statusChangedAt: now,
+          createdByName: actorName,
+        };
+
+        if (isFirebaseConfigured) {
+          try {
+            await saveAtendimentoToFirestore(newOrder, currentEmpresaId);
+          } catch (err) {
+            const msg = translateOrderWriteError(err);
+            showToast(msg, 'warning');
+            return { ok: false, error: msg };
+          }
+        }
+
+        recentOrderCommitsRef.current.set(newOrder.id, {
+          order: newOrder,
+          expiresAt: Date.now() + 15000,
+        });
+
+        setState((prev) => ({
+          ...prev,
+          orders: [
+            newOrder,
+            ...prev.orders.filter((o) => o.id !== newOrder.id),
+          ],
+        }));
+
+        showToast(
+          `Novo serviço iniciado para ${formatPlateDisplay(vehicle.plate)}!`
+        );
+        return { ok: true, order: newOrder };
+      } finally {
+        inFlightCreatePlateKeysRef.current.delete(idempotencyKey);
+      }
     },
     [
       mustChangePassword,
       roleCapabilities.canOpenOrders,
+      isAdmin,
       isSuperAdmin,
       currentUser?.name,
       currentEmpresaId,
       activeEmpresa,
+      state.orders,
       state.vehicles,
       showToast,
     ]
@@ -4685,30 +4940,51 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       }));
 
       if (isFirebaseConfigured) {
-        const res = await updateAtendimentoTransactional({
-          orderId,
-          empresaId: currentEmpresaId,
-          expectedVersion,
-          requireNonTerminal: true,
-          updater: (cur) => ({
-            ...cur,
-            status: nextStatus,
-            statusChangedAt: now,
-            updatedByName: currentUser?.name,
-          }),
-        });
-        if (!res.ok) {
+        try {
+          const res = await updateAtendimentoTransactional({
+            orderId,
+            empresaId: currentEmpresaId,
+            expectedVersion,
+            requireNonTerminal: true,
+            updater: (cur) => ({
+              ...cur,
+              status: nextStatus,
+              statusChangedAt: now,
+              updatedByName: currentUser?.name,
+            }),
+          });
+          if (!res.ok) {
+            setState((prev) => ({
+              ...prev,
+              orders: prev.orders.map((o) =>
+                o.id === orderId ? res.latestOrder || target : o
+              ),
+            }));
+            showToast(
+              res.error ||
+                'Este atendimento acabou de ser atualizado por outro aparelho.',
+              'warning'
+            );
+            return;
+          }
+          if (res.latestOrder) {
+            recentOrderCommitsRef.current.set(res.latestOrder.id, {
+              order: res.latestOrder,
+              expiresAt: Date.now() + 15000,
+            });
+            setState((prev) => ({
+              ...prev,
+              orders: prev.orders.map((o) =>
+                o.id === orderId ? res.latestOrder! : o
+              ),
+            }));
+          }
+        } catch (err) {
           setState((prev) => ({
             ...prev,
-            orders: prev.orders.map((o) =>
-              o.id === orderId ? res.latestOrder || target : o
-            ),
+            orders: prev.orders.map((o) => (o.id === orderId ? target : o)),
           }));
-          showToast(
-            res.error ||
-              'Este atendimento acabou de ser atualizado por outro aparelho.',
-            'warning'
-          );
+          showToast(translateOrderWriteError(err), 'warning');
           return;
         }
       }
@@ -4774,30 +5050,51 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       }));
 
       if (isFirebaseConfigured) {
-        const res = await updateAtendimentoTransactional({
-          orderId,
-          empresaId: currentEmpresaId,
-          expectedVersion,
-          requireNonTerminal: true,
-          updater: (cur) => ({
-            ...cur,
-            staffId: staffId || undefined,
-            commissionPercent,
-            updatedByName: currentUser?.name,
-          }),
-        });
-        if (!res.ok) {
+        try {
+          const res = await updateAtendimentoTransactional({
+            orderId,
+            empresaId: currentEmpresaId,
+            expectedVersion,
+            requireNonTerminal: true,
+            updater: (cur) => ({
+              ...cur,
+              staffId: staffId || undefined,
+              commissionPercent,
+              updatedByName: currentUser?.name,
+            }),
+          });
+          if (!res.ok) {
+            setState((prev) => ({
+              ...prev,
+              orders: prev.orders.map((o) =>
+                o.id === orderId ? res.latestOrder || target : o
+              ),
+            }));
+            showToast(
+              res.error ||
+                'Este atendimento acabou de ser atualizado por outro aparelho.',
+              'warning'
+            );
+            return;
+          }
+          if (res.latestOrder) {
+            recentOrderCommitsRef.current.set(res.latestOrder.id, {
+              order: res.latestOrder,
+              expiresAt: Date.now() + 15000,
+            });
+            setState((prev) => ({
+              ...prev,
+              orders: prev.orders.map((o) =>
+                o.id === orderId ? res.latestOrder! : o
+              ),
+            }));
+          }
+        } catch (err) {
           setState((prev) => ({
             ...prev,
-            orders: prev.orders.map((o) =>
-              o.id === orderId ? res.latestOrder || target : o
-            ),
+            orders: prev.orders.map((o) => (o.id === orderId ? target : o)),
           }));
-          showToast(
-            res.error ||
-              'Este atendimento acabou de ser atualizado por outro aparelho.',
-            'warning'
-          );
+          showToast(translateOrderWriteError(err), 'warning');
           return;
         }
       }
@@ -4919,6 +5216,18 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
             showToast(msg, 'warning');
             return { ok: false, error: msg };
           }
+          if (res.latestOrder) {
+            recentOrderCommitsRef.current.set(res.latestOrder.id, {
+              order: res.latestOrder,
+              expiresAt: Date.now() + 15000,
+            });
+            setState((prev) => ({
+              ...prev,
+              orders: prev.orders.map((o) =>
+                o.id === orderId ? res.latestOrder! : o
+              ),
+            }));
+          }
         } catch (err) {
           setState((prev) => ({
             ...prev,
@@ -5026,12 +5335,26 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
             showToast(msg, 'warning');
             return { ok: false, error: msg };
           }
+          if (res.latestOrder) {
+            recentOrderCommitsRef.current.set(res.latestOrder.id, {
+              order: res.latestOrder,
+              expiresAt: Date.now() + 15000,
+            });
+            setState((prev) => ({
+              ...prev,
+              orders: prev.orders.map((o) =>
+                o.id === orderId ? res.latestOrder! : o
+              ),
+            }));
+          }
         } catch (err) {
           setState((prev) => ({
             ...prev,
             orders: prev.orders.map((o) => (o.id === orderId ? target : o)),
           }));
-          throw err;
+          const msg = translateOrderWriteError(err);
+          showToast(msg, 'warning');
+          return { ok: false, error: msg };
         }
       }
 
@@ -5124,6 +5447,22 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           order: null,
           commissionAmount: 0,
           error: 'Sem permissão para receber pagamentos.',
+        };
+      }
+      if (
+        isFirebaseConfigured &&
+        activeEmpresa &&
+        (!activeEmpresa.ativo ||
+          activeEmpresa.status !== 'ativo' ||
+          isEmpresaExpired(activeEmpresa))
+      ) {
+        const msg =
+          'A empresa não está ativa ou a assinatura está pendente/vencida. Não foi possível concluir o recebimento.';
+        showToast(msg, 'warning');
+        return {
+          order: null,
+          commissionAmount: 0,
+          error: msg,
         };
       }
       const target = state.orders.find((o) => o.id === payload.orderId);
@@ -5288,53 +5627,90 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       }
 
       const newTrxIds = new Set(newTransactions.map((t) => t.id));
-      setState((prev) => ({
-        ...prev,
-        orders: prev.orders.map((o) =>
-          o.id === target.id ? updatedOrder : o
-        ),
-        transactions: [
-          ...newTransactions,
-          ...prev.transactions.filter((t) => !newTrxIds.has(t.id)),
-        ],
-      }));
-
-      if (isFirebaseConfigured) {
-        const res = await completeAtendimentoTransactional({
-          order: updatedOrder,
-          transactions: newTransactions,
-          empresaId: currentEmpresaId,
-          expectedVersion,
-        });
-        if (!res.ok) {
-          setState((prev) => ({
-            ...prev,
-            orders: prev.orders.map((o) =>
-              o.id === target.id ? res.latestOrder || target : o
-            ),
-            transactions: prev.transactions.filter(
-              (t) => !newTrxIds.has(t.id)
-            ),
-          }));
-          const errMsg =
-            res.error ||
-            'Este atendimento foi atualizado em outro aparelho antes do recebimento.';
-          showToast(errMsg, 'warning');
-          return {
-            order: null,
-            commissionAmount: 0,
-            conflict: res.conflict,
-            error: errMsg,
-          };
-        }
+      if (inFlightCompleteOrderIdsRef.current.has(target.id)) {
+        return {
+          order: null,
+          commissionAmount: 0,
+          error: 'O recebimento deste atendimento já está sendo registrado.',
+        };
       }
+      inFlightCompleteOrderIdsRef.current.add(target.id);
 
-      showToast(`Recebimento registrado (${payload.paymentMethod})!`);
-      return { order: updatedOrder, commissionAmount };
+      try {
+        let confirmedOrder = updatedOrder;
+        if (isFirebaseConfigured) {
+          try {
+            const res = await completeAtendimentoTransactional({
+              order: updatedOrder,
+              transactions: newTransactions,
+              empresaId: currentEmpresaId,
+              expectedVersion,
+            });
+            if (!res.ok) {
+              if (res.latestOrder) {
+                recentOrderCommitsRef.current.set(res.latestOrder.id, {
+                  order: res.latestOrder,
+                  expiresAt: Date.now() + 15000,
+                });
+                setState((prev) => ({
+                  ...prev,
+                  orders: prev.orders.map((o) =>
+                    o.id === target.id ? res.latestOrder! : o
+                  ),
+                }));
+              }
+              const errMsg =
+                res.error ||
+                'Este atendimento foi atualizado em outro aparelho antes do recebimento.';
+              showToast(errMsg, 'warning');
+              return {
+                order: null,
+                commissionAmount: 0,
+                conflict: res.conflict,
+                error: errMsg,
+              };
+            }
+            if (res.latestOrder) {
+              confirmedOrder = res.latestOrder;
+            }
+          } catch (err) {
+            const errMsg = translateOrderWriteError(err);
+            showToast(errMsg, 'warning');
+            return {
+              order: null,
+              commissionAmount: 0,
+              error: errMsg,
+            };
+          }
+        }
+
+        recentOrderCommitsRef.current.set(confirmedOrder.id, {
+          order: confirmedOrder,
+          expiresAt: Date.now() + 15000,
+        });
+
+        setState((prev) => ({
+          ...prev,
+          orders: prev.orders.map((o) =>
+            o.id === target.id ? confirmedOrder : o
+          ),
+          transactions: [
+            ...newTransactions,
+            ...prev.transactions.filter((t) => !newTrxIds.has(t.id)),
+          ],
+        }));
+
+        showToast(`Recebimento registrado (${payload.paymentMethod})!`);
+        return { order: confirmedOrder, commissionAmount };
+      } finally {
+        inFlightCompleteOrderIdsRef.current.delete(target.id);
+      }
     },
     [
+      mustChangePassword,
       currentUser?.name,
       currentEmpresaId,
+      activeEmpresa,
       isAdmin,
       isCaixa,
       isPro,
@@ -5435,22 +5811,38 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       }));
 
       if (isFirebaseConfigured) {
-        const res = await refundAtendimentoTransactional({
-          orderId: target.id,
-          empresaId: currentEmpresaId,
-          expectedVersion,
-          reason: cleanReason,
-          refundedByName: adminName,
-          refundedAt: now,
-          refundTransaction: refundTrx,
-          commissionTrxIdsToDelete: Array.from(removedComIds),
-        });
-        if (!res.ok) {
+        try {
+          const res = await refundAtendimentoTransactional({
+            orderId: target.id,
+            empresaId: currentEmpresaId,
+            expectedVersion,
+            reason: cleanReason,
+            refundedByName: adminName,
+            refundedAt: now,
+            refundTransaction: refundTrx,
+            commissionTrxIdsToDelete: Array.from(removedComIds),
+          });
+          if (!res.ok) {
+            setState((prev) => ({
+              ...prev,
+              orders: prev.orders.map((o) =>
+                o.id === target.id ? res.latestOrder || target : o
+              ),
+              transactions: [
+                ...removedCommissionTrxs,
+                ...prev.transactions.filter(
+                  (t) => t.id !== refundTrx.id && !removedComIds.has(t.id)
+                ),
+              ],
+            }));
+            const msg = res.error || 'Não foi possível estornar o atendimento.';
+            showToast(msg, 'warning');
+            return { ok: false, error: msg };
+          }
+        } catch (err) {
           setState((prev) => ({
             ...prev,
-            orders: prev.orders.map((o) =>
-              o.id === target.id ? res.latestOrder || target : o
-            ),
+            orders: prev.orders.map((o) => (o.id === target.id ? target : o)),
             transactions: [
               ...removedCommissionTrxs,
               ...prev.transactions.filter(
@@ -5458,7 +5850,7 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
               ),
             ],
           }));
-          const msg = res.error || 'Não foi possível estornar o atendimento.';
+          const msg = translateOrderWriteError(err);
           showToast(msg, 'warning');
           return { ok: false, error: msg };
         }
@@ -5511,16 +5903,44 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
       }));
 
       if (isFirebaseConfigured) {
+        let lastErrorMessage = '';
+        const failedRollbacks = new Map<string, WashOrder>();
         for (const ord of updatedOrders) {
-          await updateAtendimentoTransactional({
-            orderId: ord.id,
-            empresaId: currentEmpresaId,
-            expectedVersion: ord.version ?? 1,
-            updater: (cur) =>
-              cur.status === 'Concluído'
-                ? { ...cur, commissionSettled: true }
-                : cur,
-          });
+          try {
+            const res = await updateAtendimentoTransactional({
+              orderId: ord.id,
+              empresaId: currentEmpresaId,
+              expectedVersion: ord.version ?? 1,
+              updater: (cur) =>
+                cur.status === 'Concluído'
+                  ? { ...cur, commissionSettled: true }
+                  : cur,
+            });
+            if (!res.ok) {
+              failedRollbacks.set(ord.id, res.latestOrder || ord);
+              lastErrorMessage =
+                res.error || 'Não foi possível registrar o pagamento da comissão.';
+            }
+          } catch (err) {
+            failedRollbacks.set(ord.id, ord);
+            lastErrorMessage = translateOrderWriteError(err);
+          }
+        }
+        if (failedRollbacks.size > 0) {
+          setState((prev) => ({
+            ...prev,
+            orders: prev.orders.map((o) =>
+              failedRollbacks.has(o.id) ? failedRollbacks.get(o.id)! : o
+            ),
+          }));
+          showToast(
+            lastErrorMessage ||
+              'Não foi possível marcar todas as comissões como pagas.',
+            'warning'
+          );
+          if (failedRollbacks.size === updatedOrders.length) {
+            return;
+          }
         }
       }
 
@@ -5530,7 +5950,14 @@ export function LavaFacilProvider({ children }: { children: React.ReactNode }) {
           : 'Comissão marcada como paga!'
       );
     },
-    [isAdmin, currentEmpresaId, state.staff, state.orders, showToast]
+    [
+      mustChangePassword,
+      isAdmin,
+      currentEmpresaId,
+      state.staff,
+      state.orders,
+      showToast,
+    ]
   );
 
   const addExpense = useCallback(

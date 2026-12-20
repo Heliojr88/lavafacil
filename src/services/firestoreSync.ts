@@ -53,6 +53,7 @@ import {
 } from '../utils/roles';
 import {
   buildNormalizedOrderServiceAndNotes,
+  isValidFirestoreId,
   sanitizeFirestoreId,
 } from '../utils/orders';
 import {
@@ -667,17 +668,21 @@ export function vehicleCustomerToDoc(
   });
 }
 
-export function orderToAtendimentoDoc(order: WashOrder, empresaId: string) {
+export function orderToAtendimentoDoc(
+  order: WashOrder,
+  empresaId: string,
+  rawExisting?: Record<string, unknown>
+) {
   const cleanPlate =
     (order.plate || '').trim().toUpperCase().slice(0, 16) || 'SEMPLACA';
   const normalizedService = buildNormalizedOrderServiceAndNotes({
     rawServiceType: order.serviceType,
     existingNotes: order.notes,
   });
-  const safePrice = Math.max(
-    0,
-    Math.round((Number(order.price) || 0) * 100) / 100
-  );
+  const rawPrice = Number(order.price);
+  const safePrice = Number.isFinite(rawPrice)
+    ? Math.max(0, Math.round(rawPrice * 100) / 100)
+    : 0;
   const rawCommission = Number(order.commissionPercent) || 0;
   const safeCommission = Math.min(100, Math.max(0, rawCommission));
   const safeStaffId = sanitizeFirestoreId(order.staffId);
@@ -699,17 +704,81 @@ export function orderToAtendimentoDoc(order: WashOrder, empresaId: string) {
       ? Math.max(0, value)
       : undefined;
 
+  const preservedCreatedAt =
+    rawExisting &&
+    typeof rawExisting.createdAt === 'string' &&
+    rawExisting.createdAt.length >= 1 &&
+    rawExisting.createdAt.length <= 64
+      ? rawExisting.createdAt
+      : (order.createdAt || new Date().toISOString()).slice(0, 64);
+
+  const preservedPrice =
+    rawExisting &&
+    typeof rawExisting.price === 'number' &&
+    Number.isFinite(rawExisting.price) &&
+    rawExisting.price >= 0 &&
+    Math.abs(safePrice - rawExisting.price) < 0.0001
+      ? rawExisting.price
+      : safePrice;
+
+  const normalizePlateKey = (val: unknown) =>
+    String(val || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+  const preservedPlate =
+    rawExisting &&
+    typeof rawExisting.plate === 'string' &&
+    rawExisting.plate.length >= 1 &&
+    rawExisting.plate.length <= 16 &&
+    normalizePlateKey(rawExisting.plate) === normalizePlateKey(cleanPlate)
+      ? rawExisting.plate
+      : cleanPlate;
+
+  const preservedServiceType =
+    rawExisting &&
+    typeof rawExisting.serviceType === 'string' &&
+    rawExisting.serviceType.length >= 1 &&
+    rawExisting.serviceType.length <= 200 &&
+    rawExisting.serviceType.trim() === normalizedService.serviceType.trim()
+      ? rawExisting.serviceType
+      : normalizedService.serviceType;
+
+  const preservedCommission =
+    rawExisting &&
+    typeof rawExisting.commissionPercent === 'number' &&
+    Number.isFinite(rawExisting.commissionPercent) &&
+    rawExisting.commissionPercent >= 0 &&
+    rawExisting.commissionPercent <= 100 &&
+    Math.abs(safeCommission - rawExisting.commissionPercent) < 0.0001
+      ? rawExisting.commissionPercent
+      : safeCommission;
+
+  const rawExistingVersion =
+    rawExisting &&
+    typeof rawExisting.version === 'number' &&
+    Number.isFinite(rawExisting.version) &&
+    rawExisting.version >= 1
+      ? rawExisting.version
+      : 0;
+  const candidateVersion =
+    typeof order.version === 'number' &&
+    Number.isFinite(order.version) &&
+    order.version >= 1
+      ? order.version
+      : 1;
+  const safeVersion = Math.max(candidateVersion, rawExistingVersion);
+
   return cleanFirestorePayload({
     id: order.id,
     empresaId,
-    plate: cleanPlate,
+    plate: preservedPlate,
     vehicleId: order.vehicleId,
     customerId: order.customerId,
-    serviceType: normalizedService.serviceType,
-    price: safePrice,
+    serviceType: preservedServiceType,
+    price: preservedPrice,
     status: order.status,
     staffId: safeStaffId,
-    commissionPercent: safeCommission,
+    commissionPercent: preservedCommission,
     commissionPaid: Boolean(order.commissionPaid),
     commissionSettled:
       order.commissionSettled !== undefined
@@ -723,11 +792,8 @@ export function orderToAtendimentoDoc(order: WashOrder, empresaId: string) {
     installments: safeInstallments,
     discountAmount: optNonNegNum(order.discountAmount),
     discountAuthorizedBy: optStr(order.discountAuthorizedBy, 120),
-    version:
-      typeof order.version === 'number' && order.version >= 1
-        ? order.version
-        : 1,
-    updatedAt: (order.updatedAt || order.statusChangedAt || order.createdAt).slice(
+    version: safeVersion,
+    updatedAt: (order.updatedAt || order.statusChangedAt || preservedCreatedAt).slice(
       0,
       64
     ),
@@ -739,8 +805,8 @@ export function orderToAtendimentoDoc(order: WashOrder, empresaId: string) {
     canceledByName: optStr(order.canceledByName, 120),
     cancelReason: optStr(order.cancelReason, 240),
     notes: normalizedService.notes,
-    createdAt: (order.createdAt || new Date().toISOString()).slice(0, 64),
-    statusChangedAt: optStr(order.statusChangedAt || order.createdAt, 64),
+    createdAt: preservedCreatedAt,
+    statusChangedAt: optStr(order.statusChangedAt || preservedCreatedAt, 64),
     completedAt: optStr(order.completedAt, 64),
     createdByName: optStr(order.createdByName, 120),
     completedByName: optStr(order.completedByName, 120),
@@ -811,28 +877,47 @@ export function parseAtendimentoSnap(
 }
 
 export function transactionToFinanceiroDoc(trx: Transaction, empresaId: string) {
+  const optStr = (value: string | undefined, maxLen: number) => {
+    if (!value) return undefined;
+    const trimmed = String(value).trim().slice(0, maxLen);
+    return trimmed || undefined;
+  };
+  const optNonNegNum = (value: number | undefined) =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.max(0, value)
+      : undefined;
+  const rawAmount = Number(trx.amount);
+  const safeAmount = Number.isFinite(rawAmount) ? Math.max(0, rawAmount) : 0;
+  const safeInstallments =
+    typeof trx.installments === 'number' &&
+    Number.isFinite(trx.installments) &&
+    trx.installments >= 1 &&
+    trx.installments <= 12
+      ? Math.round(trx.installments)
+      : undefined;
+
   return cleanFirestorePayload({
     id: trx.id,
     empresaId,
     type: trx.type,
     category: trx.category,
-    description: trx.description,
-    amount: Number(trx.amount) || 0,
-    grossAmount: trx.grossAmount,
-    feePercent: trx.feePercent,
-    feeAmount: trx.feeAmount,
-    netAmount: trx.netAmount,
-    installments: trx.installments,
-    discountAmount: trx.discountAmount,
-    discountAuthorizedBy: trx.discountAuthorizedBy || undefined,
-    refundReason: trx.refundReason || undefined,
-    refundedByName: trx.refundedByName || undefined,
-    paymentMethod: trx.paymentMethod,
-    date: trx.date,
-    orderId: trx.orderId && trx.orderId.trim() ? trx.orderId.trim() : undefined,
-    createdByName: trx.createdByName || undefined,
-    createdAtRef: trx.createdAtRef || undefined,
-    completedByName: trx.completedByName || undefined,
+    description: (String(trx.description || '').trim().slice(0, 240)) || 'Movimentação',
+    amount: safeAmount,
+    grossAmount: optNonNegNum(trx.grossAmount),
+    feePercent: optNonNegNum(trx.feePercent),
+    feeAmount: optNonNegNum(trx.feeAmount),
+    netAmount: optNonNegNum(trx.netAmount),
+    installments: safeInstallments,
+    discountAmount: optNonNegNum(trx.discountAmount),
+    discountAuthorizedBy: optStr(trx.discountAuthorizedBy, 120),
+    refundReason: optStr(trx.refundReason, 240),
+    refundedByName: optStr(trx.refundedByName, 120),
+    paymentMethod: (String(trx.paymentMethod || '').trim().slice(0, 80)) || 'Dinheiro',
+    date: (String(trx.date || '').trim().slice(0, 64)) || new Date().toISOString(),
+    orderId: sanitizeFirestoreId(trx.orderId),
+    createdByName: optStr(trx.createdByName, 120),
+    createdAtRef: optStr(trx.createdAtRef, 64),
+    completedByName: optStr(trx.completedByName, 120),
   });
 }
 
@@ -1754,9 +1839,12 @@ export async function updateAtendimentoTransactional(params: {
   updater: (current: WashOrder) => WashOrder;
 }): Promise<OrderTransactionResult> {
   if (!db || !params.empresaId) return { ok: true };
+  let activeOpType: OperationType = OperationType.GET;
+  let debugMeta: Record<string, unknown> | null = null;
   try {
     const orderRef = doc(db, COL_ATENDIMENTOS, params.orderId);
     return await runTransaction(db, async (tx) => {
+      activeOpType = OperationType.GET;
       const snap = await tx.get(orderRef);
       if (!snap.exists()) {
         return {
@@ -1779,10 +1867,9 @@ export async function updateAtendimentoTransactional(params: {
         params.empresaId
       );
       if (
-        params.requireNonTerminal &&
-        (serverOrder.status === 'Concluído' ||
-          serverOrder.status === 'Estornado' ||
-          serverOrder.status === 'Cancelado')
+        serverOrder.status === 'Estornado' ||
+        serverOrder.status === 'Cancelado' ||
+        (params.requireNonTerminal && serverOrder.status === 'Concluído')
       ) {
         return {
           ok: false,
@@ -1806,24 +1893,84 @@ export async function updateAtendimentoTransactional(params: {
           latestOrder: serverOrder,
         };
       }
+      if (
+        !isValidFirestoreId(serverOrder.id) ||
+        !isValidFirestoreId(serverOrder.vehicleId) ||
+        !isValidFirestoreId(serverOrder.customerId) ||
+        typeof rawData.createdAt !== 'string' ||
+        rawData.createdAt.length < 1 ||
+        rawData.createdAt.length > 64
+      ) {
+        return {
+          ok: false,
+          conflict: true,
+          error:
+            'Os dados base deste atendimento estão inconsistentes na nuvem. Recarregue a página ou revise o registro no banco.',
+          latestOrder: serverOrder,
+        };
+      }
+      const updated = params.updater(serverOrder);
+      if (updated === serverOrder) {
+        return { ok: true, latestOrder: serverOrder };
+      }
+      const rawVersion =
+        typeof rawData.version === 'number' &&
+        Number.isFinite(rawData.version) &&
+        rawData.version >= 1
+          ? rawData.version
+          : 1;
       const nextOrder: WashOrder = {
-        ...params.updater(serverOrder),
-        version: serverVersion + 1,
+        ...updated,
+        id: serverOrder.id,
+        empresaId: params.empresaId,
+        createdAt: serverOrder.createdAt,
+        version: Math.max(serverVersion + 1, rawVersion + 1),
         updatedAt: new Date().toISOString(),
       };
-      tx.set(orderRef, orderToAtendimentoDoc(nextOrder, params.empresaId));
+      const payload = orderToAtendimentoDoc(
+        nextOrder,
+        params.empresaId,
+        rawData
+      );
+      debugMeta = {
+        orderId: params.orderId,
+        existingStatus: rawData.status,
+        incomingStatus: payload.status,
+        existingVersion: rawData.version ?? null,
+        incomingVersion: payload.version ?? null,
+        idEqual: payload.id === rawData.id,
+        empresaEqual: payload.empresaId === rawData.empresaId,
+        createdAtEqual: payload.createdAt === rawData.createdAt,
+        plateEqual: payload.plate === rawData.plate,
+        vehicleEqual: payload.vehicleId === rawData.vehicleId,
+        customerEqual: payload.customerId === rawData.customerId,
+        serviceTypeEqual: payload.serviceType === rawData.serviceType,
+        priceExisting: typeof rawData.price === 'number' ? rawData.price : null,
+        priceIncoming: typeof payload.price === 'number' ? payload.price : null,
+        hasStaffId: 'staffId' in payload,
+        serviceTypeLen:
+          typeof payload.serviceType === 'string'
+            ? payload.serviceType.length
+            : 0,
+        notesLen: typeof payload.notes === 'string' ? payload.notes.length : 0,
+      };
+      activeOpType = OperationType.UPDATE;
+      tx.set(orderRef, payload);
       return { ok: true, latestOrder: nextOrder };
     });
   } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    if (
+      debugMeta &&
+      (msg.includes('permission') || msg.includes('insufficient'))
+    ) {
+      console.warn('Order update rule diagnostic:', JSON.stringify(debugMeta));
+    }
     handleFirestoreError(
       error,
-      OperationType.UPDATE,
+      activeOpType,
       `${COL_ATENDIMENTOS}/${params.orderId}`
     );
-    return {
-      ok: false,
-      error: 'Erro ao sincronizar atualização do atendimento.',
-    };
   }
 }
 
@@ -1835,9 +1982,11 @@ export async function completeAtendimentoTransactional(params: {
 }): Promise<OrderTransactionResult> {
   if (!db || !params.empresaId) return { ok: true, latestOrder: params.order };
   const firestore = db;
+  let activeWritePath = `${COL_ATENDIMENTOS}/${params.order.id}`;
   try {
     const orderRef = doc(firestore, COL_ATENDIMENTOS, params.order.id);
     return await runTransaction(firestore, async (tx) => {
+      activeWritePath = `${COL_ATENDIMENTOS}/${params.order.id}`;
       const snap = await tx.get(orderRef);
       if (!snap.exists()) {
         return {
@@ -1887,12 +2036,46 @@ export async function completeAtendimentoTransactional(params: {
         };
       }
       const finalOrder: WashOrder = {
-        ...params.order,
-        version: serverVersion + 1,
+        ...serverOrder,
+        price: params.order.price,
+        grossAmount: params.order.grossAmount,
+        cardFeePercent: params.order.cardFeePercent,
+        cardFeeAmount: params.order.cardFeeAmount,
+        netAmount: params.order.netAmount,
+        installments: params.order.installments,
+        discountAmount: params.order.discountAmount,
+        discountAuthorizedBy: params.order.discountAuthorizedBy,
+        status: 'Concluído',
+        paymentMethod: params.order.paymentMethod,
+        staffId: params.order.staffId,
+        commissionPercent: params.order.commissionPercent,
+        commissionPaid: params.order.commissionPaid,
+        commissionSettled: params.order.commissionSettled,
+        notes: params.order.notes,
+        statusChangedAt: params.order.statusChangedAt,
+        completedAt: params.order.completedAt,
         updatedAt: params.order.completedAt || new Date().toISOString(),
+        updatedByName: params.order.updatedByName,
+        completedByName: params.order.completedByName,
+        id: serverOrder.id,
+        empresaId: params.empresaId,
+        createdAt: serverOrder.createdAt,
+        version: Math.max(
+          serverVersion + 1,
+          (typeof rawData.version === 'number' &&
+          Number.isFinite(rawData.version) &&
+          rawData.version >= 1
+            ? rawData.version
+            : 1) + 1
+        ),
       };
-      tx.set(orderRef, orderToAtendimentoDoc(finalOrder, params.empresaId));
+      activeWritePath = `${COL_ATENDIMENTOS}/${params.order.id}`;
+      tx.set(
+        orderRef,
+        orderToAtendimentoDoc(finalOrder, params.empresaId, rawData)
+      );
       for (const trx of params.transactions) {
+        activeWritePath = `${COL_FINANCEIRO}/${trx.id}`;
         tx.set(
           doc(firestore, COL_FINANCEIRO, trx.id),
           transactionToFinanceiroDoc(trx, params.empresaId)
@@ -1901,15 +2084,7 @@ export async function completeAtendimentoTransactional(params: {
       return { ok: true, latestOrder: finalOrder };
     });
   } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.WRITE,
-      `${COL_ATENDIMENTOS}/${params.order.id}`
-    );
-    return {
-      ok: false,
-      error: 'Não foi possível concluir o pagamento na nuvem.',
-    };
+    handleFirestoreError(error, OperationType.WRITE, activeWritePath);
   }
 }
 
@@ -1925,6 +2100,7 @@ export async function refundAtendimentoTransactional(params: {
 }): Promise<OrderTransactionResult> {
   if (!db || !params.empresaId) return { ok: true };
   const firestore = db;
+  let activeWritePath = `${COL_ATENDIMENTOS}/${params.orderId}`;
   try {
     const orderRef = doc(firestore, COL_ATENDIMENTOS, params.orderId);
     const uniqueComIds = Array.from(
@@ -1933,6 +2109,7 @@ export async function refundAtendimentoTransactional(params: {
     const comRefs = uniqueComIds.map((id) => doc(firestore, COL_FINANCEIRO, id));
 
     return await runTransaction(firestore, async (tx) => {
+      activeWritePath = `${COL_ATENDIMENTOS}/${params.orderId}`;
       const orderSnap = await tx.get(orderRef);
       const comSnaps = await Promise.all(comRefs.map((ref) => tx.get(ref)));
 
@@ -1989,6 +2166,9 @@ export async function refundAtendimentoTransactional(params: {
 
       const refundedOrder: WashOrder = {
         ...serverOrder,
+        id: serverOrder.id,
+        empresaId: params.empresaId,
+        createdAt: serverOrder.createdAt,
         status: 'Estornado',
         commissionPaid: false,
         commissionSettled: false,
@@ -2001,7 +2181,12 @@ export async function refundAtendimentoTransactional(params: {
         version: serverVersion + 1,
       };
 
-      tx.set(orderRef, orderToAtendimentoDoc(refundedOrder, params.empresaId));
+      activeWritePath = `${COL_ATENDIMENTOS}/${params.orderId}`;
+      tx.set(
+        orderRef,
+        orderToAtendimentoDoc(refundedOrder, params.empresaId, rawOrderData)
+      );
+      activeWritePath = `${COL_FINANCEIRO}/${params.refundTransaction.id}`;
       tx.set(
         doc(firestore, COL_FINANCEIRO, params.refundTransaction.id),
         transactionToFinanceiroDoc(params.refundTransaction, params.empresaId)
@@ -2013,6 +2198,7 @@ export async function refundAtendimentoTransactional(params: {
           comSnap.data()?.empresaId === params.empresaId &&
           comSnap.data()?.category === 'Comissão / Equipe'
         ) {
+          activeWritePath = `${COL_FINANCEIRO}/${comSnap.id}`;
           tx.delete(comSnap.ref);
         }
       }
@@ -2020,15 +2206,7 @@ export async function refundAtendimentoTransactional(params: {
       return { ok: true, latestOrder: refundedOrder };
     });
   } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.WRITE,
-      `${COL_ATENDIMENTOS}/${params.orderId}`
-    );
-    return {
-      ok: false,
-      error: 'Erro ao registrar estorno no servidor.',
-    };
+    handleFirestoreError(error, OperationType.WRITE, activeWritePath);
   }
 }
 

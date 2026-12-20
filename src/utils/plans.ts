@@ -687,7 +687,7 @@ export function isEmpresaExpired(empresa?: EmpresaRecord | null): boolean {
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const dd = String(now.getDate()).padStart(2, '0');
     const todayStr = `${yyyy}-${mm}-${dd}`;
-    return dueStr < todayStr;
+    if (dueStr < todayStr) return true;
   }
   if (empresa.dueAt) {
     const dueAtMs = new Date(empresa.dueAt).getTime();

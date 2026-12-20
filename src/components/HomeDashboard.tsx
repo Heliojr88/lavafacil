@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -35,6 +35,7 @@ import {
   getOrderedWasherStaff,
   isOperationalWasherMember,
 } from '../utils/roles';
+import { formatOrderDateTimeBR } from '../utils/orders';
 import { PlateQuickRegisterSheet } from './PlateQuickRegisterSheet';
 import { ExistingVehicleSheet } from './ExistingVehicleSheet';
 import { CompleteWashSheet } from './CompleteWashSheet';
@@ -192,12 +193,21 @@ export function HomeDashboard() {
   const [orderToCancel, setOrderToCancel] = useState<WashOrder | null>(null);
   const [editTarget, setEditTarget] =
     useState<EditCustomerVehicleTarget | null>(null);
+  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(
+    null
+  );
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const interval = setInterval(() => {
       setNowMs(Date.now());
     }, 1000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+      }
+    };
   }, []);
 
   const myPendingAlerts = useMemo(() => {
@@ -266,6 +276,9 @@ export function HomeDashboard() {
       .filter((o) => {
         const isTodayOrActive =
           isSameCalendarDay(o.createdAt, today) ||
+          Boolean(o.completedAt && isSameCalendarDay(o.completedAt, today)) ||
+          Boolean(o.canceledAt && isSameCalendarDay(o.canceledAt, today)) ||
+          Boolean(o.refundedAt && isSameCalendarDay(o.refundedAt, today)) ||
           (o.status !== 'Concluído' &&
             o.status !== 'Estornado' &&
             o.status !== 'Cancelado');
@@ -493,6 +506,29 @@ export function HomeDashboard() {
     setOrderToComplete(found);
   };
 
+  const handleViewOrderInYard = (order: WashOrder) => {
+    setRegisterPlate(null);
+    setSelectedExistingPlate(null);
+    if (availableQueueTabs.includes(order.status)) {
+      setFilter(order.status);
+    } else {
+      setFilter('Todos');
+    }
+    setHighlightedOrderId(order.id);
+    if (highlightTimerRef.current) {
+      clearTimeout(highlightTimerRef.current);
+    }
+    setTimeout(() => {
+      const el = document.getElementById(`order-card-${order.id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedOrderId((prev) => (prev === order.id ? null : prev));
+    }, 3500);
+  };
+
   const statusMeta: Record<
     WashStatus,
     { label: string; icon: React.ElementType; classes: string }
@@ -544,10 +580,7 @@ export function HomeDashboard() {
           className="grid grid-cols-1 gap-3 md:grid-cols-2"
         >
           {unreadAdminMessages.map((msg) => {
-            const msgTime = new Date(msg.createdAt).toLocaleTimeString('pt-BR', {
-              hour: '2-digit',
-              minute: '2-digit',
-            });
+            const msgTime = formatOrderDateTimeBR(msg.createdAt);
             return (
               <div
                 key={msg.id}
@@ -1433,10 +1466,7 @@ export function HomeDashboard() {
               const displayPlate = vehicle?.plate || order.plate;
               const st = statusMeta[order.status];
               const StatusIcon = st.icon;
-              const timeStr = new Date(order.createdAt).toLocaleTimeString(
-                'pt-BR',
-                { hour: '2-digit', minute: '2-digit' }
-              );
+              const timeStr = formatOrderDateTimeBR(order.createdAt);
               const isOpenOrder =
                 order.status !== 'Concluído' &&
                 order.status !== 'Estornado' &&
@@ -1456,7 +1486,12 @@ export function HomeDashboard() {
               return (
                 <article
                   key={order.id}
-                  className="luxury-card luxury-card-hover flex flex-col justify-between gap-3 rounded-2xl p-4"
+                  id={`order-card-${order.id}`}
+                  className={`luxury-card luxury-card-hover flex flex-col justify-between gap-3 rounded-2xl p-4 transition-all ${
+                    highlightedOrderId === order.id
+                      ? 'ring-2 ring-amber-500/70 shadow-lg'
+                      : ''
+                  }`}
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3">
@@ -1482,7 +1517,7 @@ export function HomeDashboard() {
                           </h3>
                           <p className="mt-0.5 text-xs text-muted-foreground">
                             {customer?.name || 'Cliente'}
-                            {vehicle?.color ? ` · ${vehicle.color}` : ''} · Chegou às {timeStr}
+                            {vehicle?.color ? ` · ${vehicle.color}` : ''} · Chegou em {timeStr}
                           </p>
                         </button>
                       ) : (
@@ -1503,7 +1538,7 @@ export function HomeDashboard() {
                           </h3>
                           <p className="mt-0.5 text-xs text-muted-foreground">
                             {vehicle?.color ? `${vehicle.color} · ` : ''}
-                            Chegou às {timeStr}
+                            Chegou em {timeStr}
                           </p>
                         </div>
                       )}
@@ -1641,16 +1676,13 @@ export function HomeDashboard() {
                     {isAdmin && (order.createdByName || order.completedByName) && (
                       <p className="mt-2 text-[11px] text-muted-foreground/80">
                         {order.createdByName
-                          ? `Lançado por: ${order.createdByName.split(' ')[0]} às ${timeStr}`
+                          ? `Lançado por: ${order.createdByName.split(' ')[0]} em ${timeStr}`
                           : ''}
                         {order.createdByName && order.completedByName ? ' · ' : ''}
                         {order.completedByName && order.completedAt
-                          ? `Finalizado por: ${order.completedByName.split(' ')[0]} às ${new Date(
+                          ? `Finalizado por: ${order.completedByName.split(' ')[0]} em ${formatOrderDateTimeBR(
                               order.completedAt
-                            ).toLocaleTimeString('pt-BR', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}`
+                            )}`
                           : ''}
                       </p>
                     )}
@@ -1812,6 +1844,9 @@ export function HomeDashboard() {
         open={registerPlate !== null}
         initialPlate={registerPlate || ''}
         onClose={() => setRegisterPlate(null)}
+        onOpenExistingPlate={(p) => setSelectedExistingPlate(p)}
+        onOpenAddServices={(ord) => setOrderToAddService(ord)}
+        onViewOrderInYard={handleViewOrderInYard}
       />
 
       <ExistingVehicleSheet
@@ -1819,6 +1854,8 @@ export function HomeDashboard() {
         onClose={() => setSelectedExistingPlate(null)}
         onOpenComplete={openCompleteById}
         onOpenEdit={(target) => setEditTarget(target)}
+        onOpenAddServices={(ord) => setOrderToAddService(ord)}
+        onViewOrderInYard={handleViewOrderInYard}
       />
 
       <EditCustomerVehicleSheet

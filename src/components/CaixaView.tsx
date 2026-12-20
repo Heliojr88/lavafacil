@@ -35,6 +35,7 @@ import {
   buildCustomerReadyWhatsAppMessage,
   buildWhatsAppSendUrl,
 } from '../utils/roles';
+import { formatOrderDateTimeBR } from '../utils/orders';
 import { BottomSheet } from './BottomSheet';
 import { CompanyLogo } from './CompanyLogo';
 import { CompleteWashSheet } from './CompleteWashSheet';
@@ -784,9 +785,8 @@ export function CaixaView() {
               </div>
               <p className="text-xs text-muted-foreground">
                 {shiftState.status === 'aberto' && shiftState.openedAt
-                  ? `Aberto às ${new Date(shiftState.openedAt).toLocaleTimeString(
-                      'pt-BR',
-                      { hour: '2-digit', minute: '2-digit' }
+                  ? `Aberto em ${formatOrderDateTimeBR(
+                      shiftState.openedAt
                     )} · Fundo inicial: ${formatCurrencyBRL(
                       shiftState.openingFloat
                     )}`
@@ -1057,10 +1057,7 @@ export function CaixaView() {
             const timeRef = isCompleted
               ? order.completedAt || order.createdAt
               : order.createdAt;
-            const timeLabel = new Date(timeRef).toLocaleTimeString('pt-BR', {
-              hour: '2-digit',
-              minute: '2-digit',
-            });
+            const timeLabel = formatOrderDateTimeBR(timeRef);
 
             const whatsappPickupMessage =
               isReadyForPickup || isCompleted
@@ -1131,10 +1128,10 @@ export function CaixaView() {
                     </div>
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {isCompleted
-                        ? `Recebido via ${order.paymentMethod || 'Caixa'} às ${timeLabel}`
+                        ? `Recebido via ${order.paymentMethod || 'Caixa'} em ${timeLabel}`
                         : isRefunded
                         ? 'Atendimento estornado pelo administrador'
-                        : `Entrada no pátio às ${timeLabel}`}
+                        : `Entrada no pátio em ${timeLabel}`}
                     </p>
                     {order.notes && (
                       <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-accent">

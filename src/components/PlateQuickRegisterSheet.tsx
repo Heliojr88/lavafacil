@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Car,
   Check,
+  Eye,
+  Plus,
   User,
   Wrench,
 } from 'lucide-react';
@@ -19,11 +22,19 @@ import {
   getOrderedWasherStaff,
   getPreferredDefaultWasherId,
 } from '../utils/roles';
+import {
+  findActiveOrderByPlate,
+  formatOrderDateTimeBR,
+} from '../utils/orders';
+import { WashOrder } from '../types/lavafacil';
 
 interface PlateQuickRegisterSheetProps {
   open: boolean;
   initialPlate: string;
   onClose: () => void;
+  onOpenExistingPlate?: (plate: string) => void;
+  onOpenAddServices?: (order: WashOrder) => void;
+  onViewOrderInYard?: (order: WashOrder) => void;
 }
 
 const POPULAR_COLORS = [
@@ -39,8 +50,11 @@ export function PlateQuickRegisterSheet({
   open,
   initialPlate,
   onClose,
+  onOpenExistingPlate,
+  onOpenAddServices,
+  onViewOrderInYard,
 }: PlateQuickRegisterSheetProps) {
-  const { state, roleCapabilities, registerAndStartWash, showToast } =
+  const { state, isAdmin, roleCapabilities, registerAndStartWash, showToast } =
     useLavaFacil();
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
@@ -60,8 +74,10 @@ export function PlateQuickRegisterSheet({
   const [price, setPrice] = useState<string>('50');
   const [staffId, setStaffId] = useState<string>('');
   const [notes, setNotes] = useState('');
+  const [confirmDuplicate, setConfirmDuplicate] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const submitLockRef = useRef(false);
 
   const activeServices = state.serviceCatalog.filter((s) => s.active);
   const selectableServices =
@@ -93,13 +109,38 @@ export function PlateQuickRegisterSheet({
         getPreferredDefaultWasherId(state.staff, activeYardCountByStaff)
       );
       setNotes('');
+      setConfirmDuplicate(false);
       setIsSubmitting(false);
       setSubmitError('');
+      submitLockRef.current = false;
     }
     wasOpenRef.current = open;
   }, [open, initialPlate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!open || !roleCapabilities.canOpenOrders) return null;
+
+  const cleanTypedPlate = normalizePlate(plate);
+  const matchedExistingVehicle =
+    cleanTypedPlate.length >= 7
+      ? state.vehicles.find(
+          (v) =>
+            normalizePlate(v.plate) === cleanTypedPlate &&
+            (!v.empresaId || v.empresaId === state.empresaId)
+        )
+      : undefined;
+  const activeOrderForTypedPlate =
+    cleanTypedPlate.length >= 7
+      ? findActiveOrderByPlate(state.orders, cleanTypedPlate, state.empresaId)
+      : undefined;
+  const activeOrderResponsible = activeOrderForTypedPlate?.staffId
+    ? activeOrderForTypedPlate.staffId === state.adminProfile.id
+      ? state.adminProfile.name
+      : state.staff.find((s) => s.id === activeOrderForTypedPlate.staffId)?.name
+    : undefined;
+  const allowBypassNow = Boolean(isAdmin && confirmDuplicate);
+  const isBlockedByActiveOrder = Boolean(
+    activeOrderForTypedPlate && !allowBypassNow
+  );
 
   const handleToggleService = (serviceId: string) => {
     const exists = selectedServiceIds.includes(serviceId);
@@ -143,7 +184,13 @@ export function PlateQuickRegisterSheet({
 
   const handleFinish = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (submitLockRef.current || isSubmitting) return;
+    if (isBlockedByActiveOrder) {
+      setSubmitError(
+        'Esta placa já possui uma OS ativa no pátio. Adicione serviços nela ou solicite autorização do Administrador.'
+      );
+      return;
+    }
     if (selectedServices.length === 0) {
       setSubmitError('Selecione pelo menos um serviço para continuar.');
       showToast('Selecione pelo menos um serviço para continuar.', 'warning');
@@ -155,6 +202,7 @@ export function PlateQuickRegisterSheet({
     const memberCommission = selectedMember?.defaultCommissionPercent ?? 0;
     const combinedServiceNames = selectedServices.map((s) => s.name).join(' + ');
 
+    submitLockRef.current = true;
     setSubmitError('');
     setIsSubmitting(true);
     try {
@@ -178,6 +226,7 @@ export function PlateQuickRegisterSheet({
           commissionPercent: memberCommission,
           notes,
         },
+        allowDuplicateOrder: allowBypassNow || undefined,
       });
       if (!res.ok) {
         setSubmitError(
@@ -187,6 +236,7 @@ export function PlateQuickRegisterSheet({
       }
       onClose();
     } finally {
+      submitLockRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -317,11 +367,118 @@ export function PlateQuickRegisterSheet({
               required
               maxLength={8}
               value={plate}
-              onChange={(e) => setPlate(normalizePlate(e.target.value))}
+              onChange={(e) => {
+                setPlate(normalizePlate(e.target.value));
+                setConfirmDuplicate(false);
+                setSubmitError('');
+              }}
               placeholder="ABC1D23"
               className="luxury-input font-kpi w-full min-h-[52px] rounded-xl px-4 text-xl font-extrabold uppercase tracking-widest"
             />
           </div>
+
+          {activeOrderForTypedPlate && (
+            <div
+              role="alert"
+              className="space-y-2.5 rounded-xl border border-amber-500/45 bg-amber-500/12 p-3.5 text-xs"
+            >
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-accent" />
+                <div className="space-y-0.5">
+                  <p className="font-bold text-amber-900 dark:text-accent">
+                    Placa já com OS ativa ({activeOrderForTypedPlate.status})
+                  </p>
+                  <p className="text-foreground/90">
+                    {activeOrderForTypedPlate.serviceType} ·{' '}
+                    <span className="font-kpi font-bold">
+                      {formatCurrencyBRL(activeOrderForTypedPlate.price)}
+                    </span>
+                  </p>
+                  <p className="font-kpi text-muted-foreground">
+                    Entrada:{' '}
+                    {formatOrderDateTimeBR(activeOrderForTypedPlate.createdAt)}{' '}
+                    · Responsável: {activeOrderResponsible || 'Não definido'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {roleCapabilities.canAddOrderServices && onOpenAddServices && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAddServices(activeOrderForTypedPlate);
+                    }}
+                    className="btn-electric inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Adicionar serviços</span>
+                  </button>
+                )}
+                {onViewOrderInYard && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onViewOrderInYard(activeOrderForTypedPlate);
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-bold text-foreground"
+                  >
+                    <Eye className="h-3.5 w-3.5 text-sky-600 dark:text-primary" />
+                    <span>Ver no pátio</span>
+                  </button>
+                )}
+              </div>
+              {isAdmin ? (
+                <label className="flex cursor-pointer items-start gap-2 border-t border-amber-500/30 pt-2 font-semibold text-amber-900 dark:text-accent">
+                  <input
+                    type="checkbox"
+                    checked={confirmDuplicate}
+                    onChange={(e) => {
+                      setConfirmDuplicate(e.target.checked);
+                      setSubmitError('');
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-amber-600"
+                  />
+                  <span>
+                    Confirmo abrir uma 2ª OS independente para esta placa
+                    (Administrador).
+                  </span>
+                </label>
+              ) : (
+                <p className="border-t border-amber-500/30 pt-2 text-[11px] font-semibold text-amber-900/90 dark:text-accent">
+                  Apenas o Administrador pode autorizar abrir uma 2ª OS.
+                </p>
+              )}
+            </div>
+          )}
+
+          {!activeOrderForTypedPlate && matchedExistingVehicle && (
+            <div className="space-y-2 rounded-xl border border-primary/35 bg-primary/10 p-3 text-xs">
+              <p className="font-semibold text-foreground">
+                A placa{' '}
+                <strong className="font-kpi">
+                  {formatPlateDisplay(matchedExistingVehicle.plate)}
+                </strong>{' '}
+                já está cadastrada ({matchedExistingVehicle.model}). Uma nova OS
+                será vinculada ao cadastro existente sem duplicar cliente ou
+                veículo.
+              </p>
+              {onOpenExistingPlate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenExistingPlate(matchedExistingVehicle.plate);
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-primary/40 bg-surface px-3 text-xs font-bold text-sky-800 dark:text-primary"
+                >
+                  <Car className="h-3.5 w-3.5" />
+                  <span>Abrir cliente encontrado</span>
+                </button>
+              )}
+            </div>
+          )}
 
           <div>
             <label className="mb-1.5 block text-sm font-semibold text-foreground">
@@ -523,6 +680,18 @@ export function PlateQuickRegisterSheet({
             />
           </div>
 
+          {isBlockedByActiveOrder && activeOrderForTypedPlate && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-500/45 bg-amber-500/12 px-3.5 py-2.5 text-xs font-semibold text-amber-900 dark:text-accent"
+            >
+              Já existe uma OS ativa ({activeOrderForTypedPlate.status}) aberta
+              em {formatOrderDateTimeBR(activeOrderForTypedPlate.createdAt)} para
+              esta placa. Volte à etapa do carro para abrir a OS ativa ou
+              confirmar exceção (Administrador).
+            </div>
+          )}
+
           {submitError && (
             <p
               role="alert"
@@ -547,7 +716,7 @@ export function PlateQuickRegisterSheet({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isBlockedByActiveOrder}
               className="btn-luxury-primary flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl px-5 text-base whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Check className="h-5 w-5" />

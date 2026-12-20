@@ -1,11 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Car,
   Check,
   Clock,
+  Eye,
   Pencil,
   Phone,
   Play,
+  Plus,
   User,
 } from 'lucide-react';
 import { BottomSheet } from './BottomSheet';
@@ -22,12 +25,19 @@ import {
   getPreferredDefaultWasherId,
   isOperationalWasherMember,
 } from '../utils/roles';
+import {
+  findActiveOrderByPlate,
+  formatOrderDateTimeBR,
+} from '../utils/orders';
+import { WashOrder } from '../types/lavafacil';
 
 interface ExistingVehicleSheetProps {
   plateQuery: string | null;
   onClose: () => void;
   onOpenComplete: (orderId: string) => void;
   onOpenEdit?: (target: EditCustomerVehicleTarget) => void;
+  onOpenAddServices?: (order: WashOrder) => void;
+  onViewOrderInYard?: (order: WashOrder) => void;
 }
 
 export function ExistingVehicleSheet({
@@ -35,6 +45,8 @@ export function ExistingVehicleSheet({
   onClose,
   onOpenComplete,
   onOpenEdit,
+  onOpenAddServices,
+  onViewOrderInYard,
 }: ExistingVehicleSheetProps) {
   const {
     state,
@@ -53,8 +65,10 @@ export function ExistingVehicleSheet({
   const [staffId, setStaffId] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [showCustomForm, setShowCustomForm] = useState(false);
+  const [confirmDuplicate, setConfirmDuplicate] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const submitLockRef = useRef(false);
 
   const activeServices = state.serviceCatalog.filter((s) => s.active);
   const selectableServices =
@@ -93,20 +107,27 @@ export function ExistingVehicleSheet({
       setStaffId(preferredStaff);
       setNotes('');
       setShowCustomForm(false);
+      setConfirmDuplicate(false);
       setIsSubmitting(false);
       setSubmitError('');
+      submitLockRef.current = false;
     }
   }, [plateQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!plateQuery || !result || !roleCapabilities.canOpenOrders) return null;
 
   const { vehicle, customer, orders } = result;
-  const activeOrder = orders.find(
-    (o) =>
-      o.status !== 'Concluído' &&
-      o.status !== 'Estornado' &&
-      o.status !== 'Cancelado'
+  const activeOrder = findActiveOrderByPlate(
+    state.orders,
+    vehicle.plate,
+    state.empresaId
   );
+  const activeOrderResponsible = activeOrder?.staffId
+    ? activeOrder.staffId === state.adminProfile.id
+      ? state.adminProfile.name
+      : state.staff.find((s) => s.id === activeOrder.staffId)?.name
+    : undefined;
+  const allowBypassNow = Boolean(isAdmin && confirmDuplicate);
   const selectedServices = selectableServices.filter((s) =>
     selectedServiceIds.includes(s.id)
   );
@@ -121,7 +142,15 @@ export function ExistingVehicleSheet({
     50;
 
   const handleQuickOneClickStart = async () => {
-    if (isSubmitting) return;
+    if (submitLockRef.current || isSubmitting) return;
+    if (activeOrder) {
+      setSubmitError(
+        `Já existe uma OS ativa (${activeOrder.status}) para esta placa desde ${formatOrderDateTimeBR(
+          activeOrder.createdAt
+        )}.`
+      );
+      return;
+    }
     const prevStaff = state.staff.find((s) => s.id === latestOrder?.staffId);
     const canReusePrev =
       Boolean(prevStaff) &&
@@ -136,6 +165,7 @@ export function ExistingVehicleSheet({
       state.staff.find((s) => s.id === chosenStaffId)?.defaultCommissionPercent ??
       0;
 
+    submitLockRef.current = true;
     setSubmitError('');
     setIsSubmitting(true);
     try {
@@ -154,13 +184,20 @@ export function ExistingVehicleSheet({
       }
       onClose();
     } finally {
+      submitLockRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   const handleCustomStart = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (submitLockRef.current || isSubmitting) return;
+    if (activeOrder && !allowBypassNow) {
+      setSubmitError(
+        'Confirme a exceção de Administrador ou utilize a OS já ativa no pátio.'
+      );
+      return;
+    }
     if (selectedServices.length === 0) {
       setSubmitError('Selecione pelo menos um serviço.');
       showToast('Selecione pelo menos um serviço.', 'warning');
@@ -169,6 +206,7 @@ export function ExistingVehicleSheet({
     const selectedMember = state.staff.find((s) => s.id === staffId);
     const comm = selectedMember?.defaultCommissionPercent ?? 0;
 
+    submitLockRef.current = true;
     setSubmitError('');
     setIsSubmitting(true);
     try {
@@ -179,6 +217,7 @@ export function ExistingVehicleSheet({
         staffId: staffId || undefined,
         commissionPercent: comm,
         notes,
+        allowDuplicateOrder: allowBypassNow || undefined,
       });
       if (!res.ok) {
         setSubmitError(
@@ -188,6 +227,7 @@ export function ExistingVehicleSheet({
       }
       onClose();
     } finally {
+      submitLockRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -257,32 +297,107 @@ export function ExistingVehicleSheet({
         </div>
 
         {/* Active wash notice OR 1-click start */}
-        {activeOrder ? (
-          <div className="rounded-xl border border-accent/40 bg-accent/12 p-4">
-            <p className="text-sm font-bold text-amber-900 dark:text-accent">
-              Este carro já está no pátio agora ({activeOrder.status})
-            </p>
-            <p className="mt-1 text-sm text-foreground/90">
-              {activeOrder.serviceType} ·{' '}
-              <span className="font-kpi font-bold">
-                {formatCurrencyBRL(activeOrder.price)}
-              </span>
-            </p>
-            {isAdmin ? (
+        {activeOrder && !showCustomForm ? (
+          <div
+            role="alert"
+            className="space-y-3 rounded-xl border border-amber-500/45 bg-amber-500/12 p-4"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-accent" />
+              <div className="min-w-0 space-y-1">
+                <p className="text-sm font-bold text-amber-900 dark:text-accent">
+                  OS ativa em andamento ({activeOrder.status})
+                </p>
+                <p className="text-xs text-foreground/90">
+                  {activeOrder.serviceType} ·{' '}
+                  <span className="font-kpi font-bold">
+                    {formatCurrencyBRL(activeOrder.price)}
+                  </span>
+                </p>
+                <p className="font-kpi text-xs text-muted-foreground">
+                  Entrada: {formatOrderDateTimeBR(activeOrder.createdAt)} ·
+                  Responsável: {activeOrderResponsible || 'Não definido'}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {roleCapabilities.canAddOrderServices && onOpenAddServices && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAddServices(activeOrder);
+                  }}
+                  className="btn-electric flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Adicionar serviços</span>
+                </button>
+              )}
+
+              {onViewOrderInYard && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onViewOrderInYard(activeOrder);
+                  }}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-bold text-foreground transition-colors hover:border-primary/45 hover:bg-primary/10"
+                >
+                  <Eye className="h-4 w-4 text-sky-600 dark:text-primary" />
+                  <span>Ver OS no pátio</span>
+                </button>
+              )}
+            </div>
+
+            {isAdmin && (
               <button
                 type="button"
                 onClick={() => {
                   onClose();
                   onOpenComplete(activeOrder.id);
                 }}
-                className="btn-luxury-primary mt-3 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm"
+                className="btn-luxury-primary flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm"
               >
                 <Check className="h-4 w-4" />
                 <span>Concluir e Receber Agora</span>
               </button>
+            )}
+
+            {isAdmin ? (
+              <div className="space-y-2 border-t border-amber-500/30 pt-3">
+                <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-amber-900 dark:text-accent">
+                  <input
+                    type="checkbox"
+                    checked={confirmDuplicate}
+                    onChange={(e) => {
+                      setConfirmDuplicate(e.target.checked);
+                      setSubmitError('');
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-amber-600"
+                  />
+                  <span>
+                    Confirmo que preciso abrir uma 2ª OS independente para esta
+                    placa (exceção do Administrador).
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  disabled={!confirmDuplicate}
+                  onClick={() => {
+                    setSubmitError('');
+                    setShowCustomForm(true);
+                  }}
+                  className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-amber-500/45 bg-background/70 px-3 text-xs font-bold text-foreground transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Abrir 2ª OS para esta placa
+                </button>
+              </div>
             ) : (
-              <p className="mt-2 text-xs font-semibold text-amber-800 dark:text-accent">
-                Acompanhe e atualize o andamento direto na fila do pátio.
+              <p className="border-t border-amber-500/30 pt-2.5 text-[11px] font-semibold text-amber-900/90 dark:text-accent">
+                Abertura duplicada bloqueada. Apenas o Administrador pode
+                autorizar abrir uma 2ª OS para uma placa já em atendimento.
               </p>
             )}
           </div>
@@ -472,11 +587,10 @@ export function ExistingVehicleSheet({
           </h3>
           <div className="divide-y divide-border rounded-xl border border-border bg-background/50">
             {orders.slice(0, 5).map((ord) => {
-              const dt = new Date(ord.createdAt);
-              const dateText = dt.toLocaleDateString('pt-BR', {
-                day: '2-digit',
-                month: '2-digit',
-              });
+              const createdLabel = formatOrderDateTimeBR(ord.createdAt);
+              const completedLabel = ord.completedAt
+                ? formatOrderDateTimeBR(ord.completedAt)
+                : '';
               const staffName =
                 ord.staffId === state.adminProfile.id
                   ? state.adminProfile.name
@@ -490,8 +604,9 @@ export function ExistingVehicleSheet({
                     <p className="font-semibold text-foreground">
                       {ord.serviceType}
                     </p>
-                    <p className="text-xs text-muted-foreground">
-                      {dateText} · {ord.status}
+                    <p className="font-kpi text-xs text-muted-foreground">
+                      {createdLabel} · {ord.status}
+                      {completedLabel ? ` · Pago em ${completedLabel}` : ''}
                       {isAdmin && ord.paymentMethod ? ` · ${ord.paymentMethod}` : ''}
                       {staffName ? ` · ${staffName}` : ''}
                     </p>

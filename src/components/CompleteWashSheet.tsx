@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Banknote,
@@ -23,6 +23,7 @@ import {
   formatPercentBR,
   formatPlateDisplay,
 } from '../data/fipeCatalog';
+import { formatOrderDateTimeBR } from '../utils/orders';
 import { WashOrder } from '../types/lavafacil';
 
 interface CompleteWashSheetProps {
@@ -97,8 +98,11 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
     feeAmount: number;
     netAmount: number;
     discountAmount: number;
+    completedAt: string;
   } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const submitLockRef = useRef(false);
 
   const resolvedCategories =
     availableCategories.length > 0
@@ -133,6 +137,8 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
       setAuthorizedDiscount(null);
       setCompletedSnapshot(null);
       setIsSubmitting(false);
+      setSubmitError('');
+      submitLockRef.current = false;
     }
   }, [orderId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -285,14 +291,15 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
   };
 
   const handleConfirmPayment = async () => {
-    if (isSubmitting) return;
+    if (submitLockRef.current || isSubmitting) return;
     if (isCashUnderpaid) {
-      showToast(
-        'O valor recebido em dinheiro está abaixo do total a cobrar.',
-        'warning'
-      );
+      const msg = 'O valor recebido em dinheiro está abaixo do total a cobrar.';
+      setSubmitError(msg);
+      showToast(msg, 'warning');
       return;
     }
+    submitLockRef.current = true;
+    setSubmitError('');
     setIsSubmitting(true);
     try {
       const res = await completeOrderAndPay({
@@ -311,6 +318,9 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
       });
 
       if (!res.order) {
+        setSubmitError(
+          res.error || 'Não foi possível registrar o pagamento na nuvem.'
+        );
         if (res.conflict) {
           onClose();
         }
@@ -321,7 +331,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
         customerName: customer?.name || 'Cliente',
         vehicleModel: vehicle?.model || 'seu carro',
         plate: effectivePlate,
-        serviceType: order.serviceType,
+        serviceType: res.order.serviceType,
         price: totalToCharge,
         paymentMethod: resolvedPaymentMethod,
         shopName: state.shopSettings.name,
@@ -340,8 +350,10 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
         feeAmount: calculatedFeeAmount,
         netAmount: calculatedNetAmount,
         discountAmount: appliedDiscountAmount,
+        completedAt: res.order.completedAt || new Date().toISOString(),
       });
     } finally {
+      submitLockRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -365,7 +377,7 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
           ? 'Pagamento Registrado!'
           : 'Concluir e Receber Pagamento'
       }
-      subtitle={`${formatPlateDisplay(effectivePlate)} · ${vehicle?.model || 'Veículo'}`}
+      subtitle={`${formatPlateDisplay(effectivePlate)} · ${vehicle?.model || 'Veículo'} · Chegou em ${formatOrderDateTimeBR(order.createdAt)}`}
     >
       {!completedSnapshot ? (
         <div className="space-y-5">
@@ -938,6 +950,15 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
             </div>
           )}
 
+          {submitError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300"
+            >
+              {submitError}
+            </p>
+          )}
+
           <div className="flex gap-2.5 pt-1">
             <button
               type="button"
@@ -969,6 +990,9 @@ export function CompleteWashSheet({ order, onClose }: CompleteWashSheetProps) {
             <div className="text-sm">
               <p className="font-bold">
                 Recebimento de {formatCurrencyBRL(completedSnapshot.grossAmount)} ({completedSnapshot.paymentLabel}) registrado!
+              </p>
+              <p className="font-kpi mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">
+                Concluído em {formatOrderDateTimeBR(completedSnapshot.completedAt)}
               </p>
               {completedSnapshot.discountAmount > 0 && (
                 <p className="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">
